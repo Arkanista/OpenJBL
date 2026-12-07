@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup
+from PyQt6.QtCore import QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
 
-from .. import APP_NAME, get_display_version
+from .. import APP_NAME, REPO_URL, get_display_version
 from ..i18n import DEFAULT_LANGUAGE, tr
 from ..race_protocol import AncMode, DeviceState
 from .logo import build_app_icon
@@ -94,6 +94,10 @@ class JblSystemTray(QSystemTrayIcon):
         self._open_act.triggered.connect(self.show_requested.emit)
         self._menu.addAction(self._open_act)
 
+        self._github_act = QAction("", self._menu)
+        self._github_act.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(REPO_URL)))
+        self._menu.addAction(self._github_act)
+
         self._quit_act = QAction("", self._menu)
         self._quit_act.triggered.connect(self.quit_requested.emit)
         self._menu.addAction(self._quit_act)
@@ -120,6 +124,7 @@ class JblSystemTray(QSystemTrayIcon):
         self._test_notify_act.setText(tr(lang, "tray_test_notify"))
         self._refresh_act.setText(tr(lang, "tray_refresh"))
         self._open_act.setText(tr(lang, "tray_open"))
+        self._github_act.setText(tr(lang, "tray_github"))
         self._quit_act.setText(tr(lang, "tray_quit"))
         self.update_state(self._last_state, demo=self._last_demo)
 
@@ -183,9 +188,11 @@ class JblSystemTray(QSystemTrayIcon):
             )
             self.setToolTip(tr(self._lang, "tray_tooltip_disc"))
 
+        anc_interactive = demo or (state.connected and state.earbuds_connected)
         for mode, act in self._anc_actions.items():
             act.blockSignals(True)
             act.setChecked(state.anc_mode == mode)
+            act.setEnabled(anc_interactive)
             act.blockSignals(False)
 
         self.setIcon(build_app_icon(state.anc_mode if (state.connected or demo) else AncMode.UNKNOWN))

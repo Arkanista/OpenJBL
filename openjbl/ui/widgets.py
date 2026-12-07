@@ -9,7 +9,6 @@ from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolic
 from ..i18n import DEFAULT_LANGUAGE, tr
 from ..race_protocol import AncMode
 from .theme import (
-    JBL_CARD,
     JBL_ORANGE,
     JBL_TEXT,
     JBL_TEXT_DIM,
@@ -136,6 +135,7 @@ class BatteryCard(QFrame):
         self.gauge.set_level(level)
         if note is not None:
             self.status_label.setText(note)
+            self.status_label.setStyleSheet(f"color: {JBL_TEXT_DIM}; font-size: 11px;")
         elif level is None:
             self.status_label.setText(tr(self._lang, "batt_status_none"))
             self.status_label.setStyleSheet(f"color: {JBL_TEXT_DIM}; font-size: 11px;")
@@ -155,11 +155,6 @@ class _AncGlyph(QWidget):
         self._mode = mode
         self._active = False
         self.setFixedSize(28, 28)
-
-    def set_language(self, lang: str) -> None:
-        self._lang = lang
-        self.title_lbl.setText(self.mode.label_for(lang))
-        self.sub_lbl.setText(self.mode.subtitle_for(lang))
 
     def set_active(self, active: bool) -> None:
         if self._active != active:

@@ -138,6 +138,12 @@ QPushButton#AncModeCard[active="true"] {{
     border: 2px solid {JBL_ORANGE};
 }}
 
+QPushButton#AncModeCard:disabled {{
+    background-color: #15151B;
+    border-color: #22222C;
+    color: {JBL_TEXT_DIM};
+}}
+
 QPushButton#ActionBtn {{
     background-color: {JBL_CARD};
     border: 1px solid {JBL_BORDER};
@@ -220,6 +226,13 @@ QLabel#VersionLabel {{
     font-size: 11px;
     font-weight: 600;
     padding: 0 4px;
+}}
+
+QLabel#RepoLinkLabel {{
+    color: {JBL_TEXT_MUTED};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 2px;
 }}
 
 QCheckBox {{

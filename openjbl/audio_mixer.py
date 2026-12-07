@@ -72,7 +72,7 @@ def _parse_scontents(output: str, card: str) -> AudioState:
 
     for line in output.splitlines():
         if line.startswith("Simple mixer control "):
-            if "'PCM'" in line or "'Speaker'" in line or "'Headphone'" in line:
+            if "'PCM'" in line or "'Speaker'" in line or "'Headphone'" in line or "'Headset'" in line:
                 section = "pcm"
             elif "'Mic'" in line or "'Capture'" in line:
                 section = "mic"
@@ -113,7 +113,7 @@ def set_output_volume(percent: int, preferred_name: str | None = None) -> bool:
     if not card:
         return False
     val = max(0, min(100, int(percent)))
-    for ctl in ("PCM", "Speaker", "Headphone"):
+    for ctl in ("PCM", "Speaker", "Headphone", "Headset"):
         if _run_amixer(card, ["sset", ctl, f"{val}%"]) is not None:
             return True
     return False
@@ -124,7 +124,7 @@ def set_output_mute(muted: bool, preferred_name: str | None = None) -> bool:
     if not card:
         return False
     mode = "mute" if muted else "unmute"
-    for ctl in ("PCM", "Speaker", "Headphone"):
+    for ctl in ("PCM", "Speaker", "Headphone", "Headset"):
         if _run_amixer(card, ["sset", ctl, mode]) is not None:
             return True
     return False

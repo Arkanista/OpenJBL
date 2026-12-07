@@ -7,6 +7,7 @@ import os
 import platform
 import queue
 import re
+import shlex
 import time
 
 from PyQt6.QtCore import PYQT_VERSION_STR, QSettings, QThread, QTimer, Qt, pyqtSignal
@@ -29,7 +30,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, UDEV_RULE_NAME, get_display_version
+from .. import APP_NAME, REPO_SLUG, REPO_URL, UDEV_RULE_NAME, get_display_version
 from ..audio_mixer import (
     AudioState,
     get_audio_state,
@@ -204,6 +205,16 @@ class MainWindow(QMainWindow):
         self._audio_timer.setInterval(2500)
         self._audio_timer.timeout.connect(self._refresh_audio)
         self._audio_timer.start()
+
+        self._out_vol_timer = QTimer(self)
+        self._out_vol_timer.setSingleShot(True)
+        self._out_vol_timer.setInterval(45)
+        self._out_vol_timer.timeout.connect(self._apply_out_volume)
+
+        self._mic_vol_timer = QTimer(self)
+        self._mic_vol_timer.setSingleShot(True)
+        self._mic_vol_timer.setInterval(45)
+        self._mic_vol_timer.timeout.connect(self._apply_mic_volume)
 
         self._refresh_audio()
         self._render_state()
@@ -485,11 +496,6 @@ class MainWindow(QMainWindow):
         self._reprobe_btn.clicked.connect(self._on_reprobe_clicked)
         footer.addWidget(self._reprobe_btn)
 
-        self._version_lbl = QLabel(f"{APP_NAME} {get_display_version()}")
-        self._version_lbl.setObjectName("VersionLabel")
-        self._version_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        footer.addWidget(self._version_lbl)
-
         main_layout.addLayout(footer)
 
         self._console = QPlainTextEdit()
@@ -499,6 +505,29 @@ class MainWindow(QMainWindow):
         self._console.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._console.setVisible(False)
         main_layout.addWidget(self._console)
+
+        meta_footer = QHBoxLayout()
+        meta_footer.setContentsMargins(2, 0, 2, 0)
+        meta_footer.setSpacing(6)
+
+        self._version_lbl = QLabel(f"{APP_NAME} {get_display_version()}")
+        self._version_lbl.setObjectName("VersionLabel")
+        meta_footer.addWidget(self._version_lbl)
+
+        meta_sep = QLabel("•")
+        meta_sep.setObjectName("VersionLabel")
+        meta_footer.addWidget(meta_sep)
+
+        self._repo_lbl = QLabel()
+        self._repo_lbl.setObjectName("RepoLinkLabel")
+        self._repo_lbl.setTextFormat(Qt.TextFormat.RichText)
+        self._repo_lbl.setOpenExternalLinks(True)
+        self._repo_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        self._repo_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        meta_footer.addWidget(self._repo_lbl)
+
+        meta_footer.addStretch()
+        main_layout.addLayout(meta_footer)
 
     def _setup_tray(self) -> None:
         self._tray: JblSystemTray | None = None
@@ -560,6 +589,11 @@ class MainWindow(QMainWindow):
                 qt=PYQT_VERSION_STR,
             )
         )
+        self._repo_lbl.setText(
+            f'<a href="{REPO_URL}" style="color: #FF8A5B; text-decoration: none;">'
+            f'{tr(lang, "repo_link_text", slug=REPO_SLUG)}</a>'
+        )
+        self._repo_lbl.setToolTip(tr(lang, "repo_tooltip", url=REPO_URL))
 
         self._batt_left.set_language(lang)
         self._batt_right.set_language(lang)
@@ -621,6 +655,8 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         self._audio_timer.stop()
+        self._out_vol_timer.stop()
+        self._mic_vol_timer.stop()
         if self._worker.isRunning():
             self._worker.stop()
             self._worker.wait(1500)
@@ -725,10 +761,12 @@ class MainWindow(QMainWindow):
         else:
             self._batt_updated_lbl.setText(tr(lang, "last_updated_none"))
 
+        anc_interactive = self._demo_mode or (state.connected and state.earbuds_connected)
         self._anc_active_lbl.setText(
             tr(lang, "anc_active_fmt", mode=state.anc_mode.label_for(lang))
         )
         for mode, card in self._anc_cards.items():
+            card.setEnabled(anc_interactive)
             card.set_active(state.anc_mode == mode)
 
         if self._tray is not None:
@@ -802,7 +840,7 @@ class MainWindow(QMainWindow):
         if not os.path.exists(rule_src):
             rule_src = f"/usr/lib/udev/rules.d/{UDEV_RULE_NAME}"
         cmd = (
-            f"sudo cp {rule_src} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
+            f"sudo cp {shlex.quote(rule_src)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
             "sudo udevadm control --reload-rules && "
             "sudo udevadm trigger --subsystem-match=hidraw"
         )
@@ -857,7 +895,10 @@ class MainWindow(QMainWindow):
     def _on_out_slider_changed(self, value: int) -> None:
         self._out_pct.setText(f"{value}%")
         if not self._slider_guard:
-            set_output_volume(value, self._preferred_audio_name())
+            self._out_vol_timer.start()
+
+    def _apply_out_volume(self) -> None:
+        set_output_volume(self._out_slider.value(), self._preferred_audio_name())
 
     def _on_out_mute_toggled(self, checked: bool) -> None:
         if not self._slider_guard:
@@ -867,7 +908,10 @@ class MainWindow(QMainWindow):
     def _on_mic_slider_changed(self, value: int) -> None:
         self._mic_pct.setText(f"{value}%")
         if not self._slider_guard:
-            set_mic_volume(value, self._preferred_audio_name())
+            self._mic_vol_timer.start()
+
+    def _apply_mic_volume(self) -> None:
+        set_mic_volume(self._mic_slider.value(), self._preferred_audio_name())
 
     def _on_mic_mute_toggled(self, checked: bool) -> None:
         if not self._slider_guard:

@@ -46,6 +46,19 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 
+    tag = f"v{new_version}"
+    if args.commit_tag:
+        existing = subprocess.run(
+            ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if existing.returncode == 0:
+            print(f"Error: Git tag {tag} already exists.", file=sys.stderr)
+            return 1
+
     print(f"Version bump: {__version__} -> {new_version}")
     if args.dry_run:
         print("[dry-run] Would update:")
@@ -73,15 +86,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}")
     print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}")
 
-    tag = f"v{new_version}"
     if args.commit_tag:
+        ver_rel = str(VERSION_FILE.relative_to(REPO_ROOT))
+        pkg_rel = str(PKGBUILD_FILE.relative_to(REPO_ROOT))
         subprocess.run(
-            ["git", "add", str(VERSION_FILE.relative_to(REPO_ROOT)), str(PKGBUILD_FILE.relative_to(REPO_ROOT))],
+            ["git", "add", ver_rel, pkg_rel],
             cwd=REPO_ROOT,
             check=True,
         )
         subprocess.run(
-            ["git", "commit", "-m", f"Bump version to {tag}"],
+            ["git", "commit", "-m", f"Bump version to {tag}", "--", ver_rel, pkg_rel],
             cwd=REPO_ROOT,
             check=True,
         )

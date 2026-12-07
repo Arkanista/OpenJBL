@@ -318,7 +318,7 @@ class JblHidTransport:
         buf = bytearray(size)
         buf[0] = report_id
         try:
-            fcntl.ioctl(self._fd, _iowr("H", 0x0A, size), buf)
+            fcntl.ioctl(self._fd, HIDIOCGINPUT_62 if size == REPORT_SIZE_SHORT else _iowr("H", 0x0A, size), buf)
         except OSError as exc:
             if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF, errno.EPIPE):
                 self.close()
@@ -351,7 +351,7 @@ class JblHidTransport:
         try:
             os.write(self._fd, report)
         except OSError as exc:
-            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EPIPE):
+            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF, errno.EPIPE):
                 self.close()
                 raise HidNotFoundError(f"Lost USB connection to {self.path}") from exc
             raise HidError(f"HID write failed ({framing.value}): {exc}") from exc
@@ -615,11 +615,26 @@ class JblDeviceController:
                         timeout_ms=280,
                     )
                     if local_replies:
+                        self.state.firmware = None
                         apply_frames(self.state, local_replies)
+                        fw_replies = self.transport.exchange(
+                            cmd_get_firmware(),
+                            HidFraming.AIROHA_LOCAL_06,
+                            timeout_ms=280,
+                        )
+                        if fw_replies:
+                            apply_frames(self.state, fw_replies)
                         self.transport.framing = HidFraming.AIROHA_LOCAL_06
                         self.state.framing_mode = HidFraming.AIROHA_LOCAL_06.value
                         self.state.earbuds_connected = False
                         self._clear_earbud_metrics()
+                    elif self.transport.path and not os.path.exists(self.transport.path):
+                        self.transport.close()
+                        self.state.connected = False
+                        self.state.earbuds_connected = False
+                        self.transport.framing = None
+                        self.state.framing_mode = None
+                        self._clear_earbud_metrics(clear_case=True)
                 self.state.raw_error = None
         except HidError as exc:
             self.state.raw_error = str(exc)
@@ -656,9 +671,9 @@ class JblDeviceController:
         return changed
 
     def set_anc(self, mode: AncMode) -> DeviceState:
-        if not self.transport.is_open or self.transport.framing is None:
+        if not self.transport.is_open or self.transport.framing is None or not self.state.earbuds_connected:
             self.connect()
-        if self.transport.framing is None:
+        if self.transport.framing is None or not self.state.earbuds_connected:
             return self.state
         try:
             cmd = cmd_set_anc(mode, self.state.chip_family)
@@ -688,8 +703,6 @@ class JblDeviceController:
                     if self.state.anc_mode != mode:
                         self.state.anc_mode = mode
 
-            if self.state.anc_mode == AncMode.UNKNOWN:
-                self.state.anc_mode = mode
             self.state.raw_error = None
         except HidError as exc:
             self.state.raw_error = str(exc)

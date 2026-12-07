@@ -1,4 +1,4 @@
-"""Airoha RACE protocol codec and JBL Tour Pro 3 device state model."""
+"""Airoha RACE protocol codec and compatible JBL USB device state model."""
 
 from __future__ import annotations
 
@@ -77,7 +77,7 @@ class RaceChipFamily(Enum):
 
 
 class AncMode(Enum):
-    """Noise control modes supported by JBL Tour Pro 3 (AB158x)."""
+    """Noise control modes supported by compatible JBL USB devices (Airoha RACE)."""
 
     UNKNOWN = "unknown"
     OFF = "off"

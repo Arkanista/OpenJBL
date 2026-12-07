@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 import struct
 import sys
 import tempfile
@@ -238,6 +237,7 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
     def test_set_anc_keeps_acked_mode_despite_stale_readback(self) -> None:
         ctrl = JblDeviceController()
         ctrl.state.connected = True
+        ctrl.state.earbuds_connected = True
         ctrl.state.anc_mode = AncMode.OFF
         ctrl.transport._fd = 99
         ctrl.transport.framing = HidFraming.AIROHA_REMOTE_06
@@ -251,6 +251,35 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
             ctrl.set_anc(AncMode.ANC)
 
         self.assertEqual(ctrl.state.anc_mode, AncMode.ANC)
+
+    def test_set_anc_noop_when_earbuds_docked_in_case(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.state.connected = True
+        ctrl.state.earbuds_connected = False
+        ctrl.state.anc_mode = AncMode.UNKNOWN
+        ctrl.transport._fd = 99
+        ctrl.transport.framing = HidFraming.AIROHA_LOCAL_06
+        ctrl.transport.exchange = MagicMock(return_value=[])
+        ctrl.connect = MagicMock(return_value=ctrl.state)
+
+        st = ctrl.set_anc(AncMode.ANC)
+        ctrl.transport.exchange.assert_not_called()
+        self.assertEqual(st.anc_mode, AncMode.UNKNOWN)
+
+    def test_set_anc_does_not_fake_mode_without_ack(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.state.connected = True
+        ctrl.state.earbuds_connected = True
+        ctrl.state.anc_mode = AncMode.UNKNOWN
+        ctrl.transport._fd = 99
+        ctrl.transport.framing = HidFraming.AIROHA_REMOTE_06
+        ctrl.transport.drain = MagicMock(return_value=[])
+        ctrl.transport.exchange = MagicMock(return_value=[])
+
+        with patch("openjbl.hid_transport.time.sleep"):
+            st = ctrl.set_anc(AncMode.ANC)
+
+        self.assertEqual(st.anc_mode, AncMode.UNKNOWN)
 
     def test_dongle_only_mode_never_queries_dongle_battery_as_earbud(self) -> None:
         ctrl = JblDeviceController()
@@ -293,6 +322,7 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
         ctrl = JblDeviceController()
         ctrl.state.connected = True
         ctrl.state.earbuds_connected = True
+        ctrl.state.firmware = "v6.0.1"
         ctrl.state.battery.left = 85
         ctrl.state.battery.right = 82
         ctrl.state.anc_mode = AncMode.ANC
@@ -305,10 +335,14 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
             CMD_NV_READ,
             struct.pack("<H", 19) + b"AB1571D_ULL2_DONGLE",
         )
+        dongle_fw = RaceFrame(TYPE_INDICATION, CMD_FIRMWARE_VER, b"\x00\x00\x06v4.6.6")
 
         def fake_exchange(cmd: RaceFrame, framing: HidFraming, timeout_ms: int = 420) -> list[RaceFrame]:
-            if framing == HidFraming.AIROHA_LOCAL_06 and cmd.cmd_id == CMD_NV_READ:
-                return [dongle_chip]
+            if framing == HidFraming.AIROHA_LOCAL_06:
+                if cmd.cmd_id == CMD_NV_READ:
+                    return [dongle_chip]
+                if cmd.cmd_id == CMD_FIRMWARE_VER:
+                    return [dongle_fw]
             return []
 
         ctrl.transport.exchange = MagicMock(side_effect=fake_exchange)
@@ -317,6 +351,7 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
         self.assertTrue(st.connected)
         self.assertFalse(st.earbuds_connected)
         self.assertEqual(ctrl.transport.framing, HidFraming.AIROHA_LOCAL_06)
+        self.assertEqual(st.firmware, "v4.6.6")
         self.assertIsNone(st.battery.left)
         self.assertIsNone(st.battery.right)
         self.assertEqual(st.anc_mode, AncMode.UNKNOWN)

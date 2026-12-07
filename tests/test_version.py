@@ -35,12 +35,23 @@ class VersionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 parse_version(bad)
 
-    def test_pkgbuild_pkgver_in_sync(self) -> None:
+    def test_pkgbuild_pkgver_and_url_in_sync(self) -> None:
         pkgbuild = (REPO_ROOT / "PKGBUILD").read_text(encoding="utf-8")
         match = re.search(r"^pkgver=([^\s]+)$", pkgbuild, re.MULTILINE)
         self.assertIsNotNone(match, "pkgver missing from PKGBUILD")
         assert match is not None
         self.assertEqual(match.group(1), openjbl.__version__)
+
+        url_match = re.search(r'^url="([^"]+)"$', pkgbuild, re.MULTILINE)
+        self.assertIsNotNone(url_match, "url missing from PKGBUILD")
+        assert url_match is not None
+        self.assertEqual(url_match.group(1), openjbl.REPO_URL)
+
+    def test_agents_md_documents_version_bump(self) -> None:
+        agents_path = REPO_ROOT / "AGENTS.md"
+        self.assertTrue(agents_path.is_file(), "AGENTS.md must exist at repo root")
+        content = agents_path.read_text(encoding="utf-8")
+        self.assertIn("scripts/bump_version.py", content)
 
     def test_cli_version_flags(self) -> None:
         gui_res = subprocess.run(

@@ -172,7 +172,7 @@ def run_set_anc(transport: JblHidTransport, mode: AncMode) -> int:
     apply_frames(state, chip_frames)
     print(f"Setting ANC mode to {mode.label} ({state.chip_family.value}, {framing.value})...")
     ack = transport.exchange(cmd_set_anc(mode, state.chip_family), framing, timeout_ms=350)
-    time.sleep(0.12)
+    time.sleep(0.35)
     readback = transport.exchange(cmd_get_anc(), framing, timeout_ms=450)
     apply_frames(state, ack + readback)
     print(f"ACK: {ack}")

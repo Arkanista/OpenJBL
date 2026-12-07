@@ -3,13 +3,25 @@
 from __future__ import annotations
 
 import argparse
+import os
 import signal
 import sys
+from pathlib import Path
 
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
 from . import APP_ID, APP_NAME, __version__, get_display_version
 from .ui.main_window import MainWindow
+
+
+def _has_installed_desktop_file(app_id: str) -> bool:
+    desktop_name = f"{app_id}.desktop"
+    data_dirs: list[Path] = []
+    xdg_home = os.environ.get("XDG_DATA_HOME")
+    data_dirs.append(Path(xdg_home) if xdg_home else Path.home() / ".local" / "share")
+    xdg_dirs = os.environ.get("XDG_DATA_DIRS", "/usr/local/share:/usr/share")
+    data_dirs.extend(Path(p) for p in xdg_dirs.split(":") if p)
+    return any((base / "applications" / desktop_name).is_file() for base in data_dirs)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,7 +47,8 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
-    app.setDesktopFileName(APP_ID)
+    if _has_installed_desktop_file(APP_ID):
+        app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
 
     window = MainWindow(demo=args.demo)
