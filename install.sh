@@ -23,10 +23,10 @@ fi
 if [ "$missing" -ne 0 ]; then
     echo ""
     echo "Please install missing packages first:"
-    echo "  Arch Linux:    sudo pacman -S python python-pyqt6 alsa-utils libnotify"
+    echo "  Arch Linux:    sudo pacman -S python python-pyqt6 qt6-svg alsa-utils libnotify"
     echo "  Debian/Ubuntu: sudo apt install python3 python3-pyqt6 python3-pyqt6.qtsvg alsa-utils libnotify-bin"
-    echo "  Fedora:        sudo dnf install python3 python3-pyqt6 alsa-utils libnotify"
-    echo "  openSUSE:      sudo zypper install python3-qt6 alsa-utils libnotify-tools"
+    echo "  Fedora:        sudo dnf install python3 python3-pyqt6 qt6-qtsvg alsa-utils libnotify"
+    echo "  openSUSE:      sudo zypper install python3-PyQt6 alsa-utils libnotify-tools"
     exit 1
 fi
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import re
 import subprocess
 import sys
@@ -16,6 +17,7 @@ from openjbl.version import __version__, bump_semver, parse_version
 
 VERSION_FILE = REPO_ROOT / "openjbl" / "version.py"
 PKGBUILD_FILE = REPO_ROOT / "PKGBUILD"
+METAINFO_FILE = REPO_ROOT / "packaging" / "flatpak" / "io.github.Arkanista.OpenJBL.metainfo.xml"
 
 _VERSION_INFO_RE = re.compile(
     r"^(VERSION_INFO:\s*tuple\[int,\s*int,\s*int\]\s*=\s*)\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)",
@@ -23,10 +25,13 @@ _VERSION_INFO_RE = re.compile(
 )
 _PKGVER_RE = re.compile(r"^(pkgver=).*$", re.MULTILINE)
 _PKGREL_RE = re.compile(r"^(pkgrel=).*$", re.MULTILINE)
+_METAINFO_REL_RE = re.compile(r'(<release\s+version=")[^"]+("\s+date=")[^"]+(")')
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Bump OpenJBL version in version.py and PKGBUILD.")
+    parser = argparse.ArgumentParser(
+        description="Bump OpenJBL version in version.py, PKGBUILD, and Flatpak metainfo."
+    )
     parser.add_argument(
         "target",
         help="Bump kind ('patch', 'minor', 'major') or explicit semantic version (X.Y.Z)",
@@ -47,6 +52,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     tag = f"v{new_version}"
+    today = datetime.date.today().isoformat()
     if args.commit_tag:
         existing = subprocess.run(
             ["git", "rev-parse", "-q", "--verify", f"refs/tags/{tag}"],
@@ -64,6 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         print("[dry-run] Would update:")
         print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}: VERSION_INFO = ({major}, {minor}, {patch})")
         print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}: pkgver={new_version}, pkgrel=1")
+        print(f"  - {METAINFO_FILE.relative_to(REPO_ROOT)}: version={new_version}, date={today}")
         return 0
 
     ver_text = VERSION_FILE.read_text(encoding="utf-8")
@@ -79,23 +86,32 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Failed to locate pkgver/pkgrel in {PKGBUILD_FILE}", file=sys.stderr)
         return 1
 
+    meta_text = METAINFO_FILE.read_text(encoding="utf-8")
+    new_meta_text, meta_subs = _METAINFO_REL_RE.subn(rf"\g<1>{new_version}\g<2>{today}\g<3>", meta_text, count=1)
+    if meta_subs != 1:
+        print(f"Error: Failed to locate <release ...> in {METAINFO_FILE}", file=sys.stderr)
+        return 1
+
     VERSION_FILE.write_text(new_ver_text, encoding="utf-8")
     PKGBUILD_FILE.write_text(new_pkg_text, encoding="utf-8")
+    METAINFO_FILE.write_text(new_meta_text, encoding="utf-8")
 
     print("Updated files:")
     print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}")
     print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}")
+    print(f"  - {METAINFO_FILE.relative_to(REPO_ROOT)}")
 
     if args.commit_tag:
         ver_rel = str(VERSION_FILE.relative_to(REPO_ROOT))
         pkg_rel = str(PKGBUILD_FILE.relative_to(REPO_ROOT))
+        meta_rel = str(METAINFO_FILE.relative_to(REPO_ROOT))
         subprocess.run(
-            ["git", "add", ver_rel, pkg_rel],
+            ["git", "add", ver_rel, pkg_rel, meta_rel],
             cwd=REPO_ROOT,
             check=True,
         )
         subprocess.run(
-            ["git", "commit", "-m", f"Bump version to {tag}", "--", ver_rel, pkg_rel],
+            ["git", "commit", "-m", f"Bump version to {tag}", "--", ver_rel, pkg_rel, meta_rel],
             cwd=REPO_ROOT,
             check=True,
         )
@@ -107,7 +123,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Committed and tagged {tag}.")
     else:
         print("\nNext steps to commit and tag:")
-        print(f"  git add openjbl/version.py PKGBUILD")
+        print("  git add openjbl/version.py PKGBUILD packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml")
         print(f'  git commit -m "Bump version to {tag}"')
         print(f'  git tag -a {tag} -m "OpenJBL {tag}"')
 

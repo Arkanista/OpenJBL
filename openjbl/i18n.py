@@ -29,7 +29,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "perm_title": "One-time udev rule required for USB-HID access",
         "perm_desc": (
             "Linux restricts non-root access to /dev/hidraw* by default. "
-            "Install the udev rule or run install.sh to enable battery reporting and ANC control."
+            "Click 'Copy udev command', run it once in a terminal, and replug the USB cable."
         ),
         "btn_copy_udev": "Copy udev command",
         "btn_copied": "Copied!",
@@ -110,7 +110,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "help_step3_title": "3. Grant USB-HID access (one-time udev rule)",
         "help_step3_body": "Native Arch (.pkg.tar.zst), Fedora (.rpm), and Debian/Ubuntu/Mint (.deb) packages install the udev rule automatically. If you run Flatpak, AppImage, from source, or an immutable distro (Silverblue, Bazzite, SteamOS, NixOS, Aeon), run this command once and replug USB:",
         "help_step4_title": "4. Check compatibility & diagnostics",
-        "help_step4_body": "OpenJBL works with Harman/JBL USB devices (VID 0x0ECB) exposing the Airoha RACE HID collection (Usage Page 0xFF13). Click 'Probe HID' below, inspect the HID Console, or run 'openjbl-probe --list' in a terminal.",
+        "help_step4_body": "OpenJBL works with Harman/JBL USB devices (VID 0x0ECB) exposing the Airoha RACE HID collection (Usage Page 0xFF13). Click 'Probe HID' below, inspect the HID Console, or (in native/source installs) run 'openjbl-probe --list' in a terminal.",
         "help_links_fmt": "Guides & support: <a href='{immutable_url}' style='color:#FF8A5B;text-decoration:none;'>Immutable Linux Guide</a> • <a href='{issues_url}' style='color:#FF8A5B;text-decoration:none;'>Report an Issue on GitHub</a>",
         "side_left": "Left earbud",
         "side_right": "Right earbud",
@@ -149,7 +149,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "perm_title": "Wymagana jednorazowa reguła udev dla dostępu USB-HID",
         "perm_desc": (
             "System Linux domyślnie blokuje dostęp do /dev/hidraw*. "
-            "Zainstaluj regułę udev lub uruchom install.sh, aby włączyć odczyt baterii i kontrolę ANC."
+            "Kliknij „Kopiuj komendę udev”, uruchom ją raz w terminalu i podepnij ponownie przewód USB."
         ),
         "btn_copy_udev": "Kopiuj komendę udev",
         "btn_copied": "Skopiowano!",
@@ -230,7 +230,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "help_step3_title": "3. Nadaj uprawnienia USB-HID (jednorazowa reguła udev)",
         "help_step3_body": "Natywne paczki Arch (.pkg.tar.zst), Fedora (.rpm) i Debian/Ubuntu/Mint (.deb) instalują regułę udev automatycznie. Jeśli używasz Flatpaka, AppImage, uruchamiasz ze źródeł lub korzystasz z dystrybucji immutable (Silverblue, Bazzite, SteamOS, NixOS, Aeon), uruchom raz poniższą komendę i ponownie podepnij USB:",
         "help_step4_title": "4. Sprawdź kompatybilność i diagnostykę",
-        "help_step4_body": "OpenJBL obsługuje urządzenia USB Harman/JBL (VID 0x0ECB) udostępniające protokół Airoha RACE (Usage Page 0xFF13). Kliknij 'Sondowanie HID' poniżej, otwórz Konsolę HID lub uruchom 'openjbl-probe --list' w terminalu.",
+        "help_step4_body": "OpenJBL obsługuje urządzenia USB Harman/JBL (VID 0x0ECB) udostępniające protokół Airoha RACE (Usage Page 0xFF13). Kliknij 'Sondowanie HID' poniżej, otwórz Konsolę HID lub (w instalacji natywnej/źródłowej) uruchom 'openjbl-probe --list' w terminalu.",
         "help_links_fmt": "Poradniki i wsparcie: <a href='{immutable_url}' style='color:#FF8A5B;text-decoration:none;'>Instrukcja dla Immutable Linux</a> • <a href='{issues_url}' style='color:#FF8A5B;text-decoration:none;'>Zgłoś problem na GitHubie</a>",
         "side_left": "Lewa słuchawka",
         "side_right": "Prawa słuchawka",

@@ -2,7 +2,7 @@
 
 ## Versioning Policy (SemVer `MAJOR.MINOR.PATCH`)
 
-- **Single source of truth:** [`openjbl/version.py`](openjbl/version.py) (`VERSION_INFO`, `__version__`), always kept in sync with [`PKGBUILD`](PKGBUILD) (`pkgver`).
+- **Single source of truth:** [`openjbl/version.py`](openjbl/version.py) (`VERSION_INFO`, `__version__`), always kept in sync with [`PKGBUILD`](PKGBUILD) (`pkgver`) and [`packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml`](packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml).
 - **When to bump:**
   - `patch` (`X.Y.Z -> X.Y.(Z+1)`): bug fixes, refactors, UI/translation polish, packaging fixes.
   - `minor` (`X.Y.Z -> X.(Y+1).0`): new user-facing features, new device/protocol capabilities, new CLI flags.
@@ -13,7 +13,7 @@
      ```bash
      python3 scripts/bump_version.py <patch|minor|major|X.Y.Z> --dry-run
      ```
-  3. Apply the bump, commit only the two version files (`openjbl/version.py` and `PKGBUILD` with `pkgrel=1`), and create an annotated `vX.Y.Z` tag:
+  3. Apply the bump, commit only the version files (`openjbl/version.py`, `PKGBUILD` with `pkgrel=1`, and Flatpak `metainfo.xml`), and create an annotated `vX.Y.Z` tag:
      ```bash
      python3 scripts/bump_version.py <patch|minor|major|X.Y.Z> --commit-tag
      ```

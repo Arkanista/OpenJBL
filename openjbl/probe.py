@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 import time
 
-from . import APP_NAME, UDEV_RULE_NAME, VID, get_display_version
+from . import APP_NAME, VID, get_display_version
 from .hid_transport import (
     HidError,
     HidFraming,
@@ -15,6 +14,7 @@ from .hid_transport import (
     HidPermissionError,
     JblHidTransport,
     UsbHidDevice,
+    build_udev_command,
     discover_jbl_hid_devices,
     find_jbl_device,
 )
@@ -41,28 +41,12 @@ ANC_ARG_MAP = {
 }
 
 
-def _find_rule_path() -> str:
-    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    candidates = (
-        os.path.join(root_dir, UDEV_RULE_NAME),
-        os.path.join("/usr/lib/udev/rules.d", UDEV_RULE_NAME),
-        os.path.join("/etc/udev/rules.d", UDEV_RULE_NAME),
-    )
-    for path in candidates:
-        if os.path.exists(path):
-            return path
-    return candidates[0]
-
-
 def _print_permission_help(hid_path: str, dev: UsbHidDevice | None = None) -> None:
-    rule_src = _find_rule_path()
     label = f"{dev.name} ({dev.vid:04x}:{dev.pid:04x})" if dev else f"Harman/JBL ({VID:04x}:*)"
     print(f"[!] Permission denied for {hid_path} ({label}).")
     print("    Install the udev rule and re-run:")
     print()
-    print(f"    sudo cp {rule_src} /etc/udev/rules.d/{UDEV_RULE_NAME} && \\")
-    print("      sudo udevadm control --reload-rules && \\")
-    print("      sudo udevadm trigger --subsystem-match=hidraw")
+    print(f"    {build_udev_command()}")
 
 
 def run_list() -> int:

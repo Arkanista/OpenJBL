@@ -13,7 +13,7 @@ Running **OpenJBL** on an immutable distro takes two simple steps:
 
 ## Step 1: Persistent `udev` Rule (One-Time Setup)
 
-Download `99-openjbl.rules` from the release page (or extract it from the Flatpak at `/app/share/openjbl/99-openjbl.rules`), or create it directly:
+Download `99-openjbl.rules` from [GitHub Releases](https://github.com/Arkanista/OpenJBL/releases) (or click **Help → Copy udev command** inside OpenJBL), or create it directly:
 
 ```bash
 cat <<'EOF' | sudo tee /etc/udev/rules.d/99-openjbl.rules >/dev/null
@@ -107,8 +107,8 @@ sudo nixos-rebuild switch
 Then choose how to run OpenJBL:
 - **Flatpak:**
   ```bash
-  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
-  flatpak install OpenJBL-<version>-x86_64.flatpak
+  flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak install --user OpenJBL-<version>-x86_64.flatpak
   flatpak run io.github.Arkanista.OpenJBL
   ```
 - **AppImage:**
@@ -118,7 +118,7 @@ Then choose how to run OpenJBL:
   ```
 - **Directly from source via `nix-shell`:**
   ```bash
-  nix-shell -p python3 python3Packages.pyqt6 alsa-utils libnotify --run "python3 openjbl.py"
+  nix-shell -p python3 python3Packages.pyqt6 qt6.qtsvg alsa-utils libnotify --run "python3 openjbl.py"
   ```
 
 ---
@@ -128,14 +128,22 @@ Then choose how to run OpenJBL:
 `/etc` is overlaid persistently across transactional snapshots (`transactional-update` is **not** needed for `/etc/udev/rules.d/`):
 
 1. Write `/etc/udev/rules.d/99-openjbl.rules` and reload `udev` as shown in Step 1.
-2. Install the Flatpak (`flatpak install --user OpenJBL-<version>-x86_64.flatpak`) or AppImage.
+2. Install the Flatpak or AppImage:
+   ```bash
+   flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+   flatpak install --user OpenJBL-<version>-x86_64.flatpak
+   ```
 
 ---
 
 ### Vanilla OS
 
 1. Install the `udev` rule into `/etc/udev/rules.d/99-openjbl.rules` (or run `abroot shell` if your setup manages `/etc` through ABRoot).
-2. Install the Flatpak bundle via `flatpak install --user OpenJBL-<version>-x86_64.flatpak` or run the AppImage.
+2. Install the Flatpak bundle or run the AppImage:
+   ```bash
+   flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+   flatpak install --user OpenJBL-<version>-x86_64.flatpak
+   ```
 
 ---
 
@@ -160,6 +168,6 @@ If you prefer the native `.deb` or Arch package inside a mutable container (so A
 ```bash
 distrobox create -n openjbl-box -i ubuntu:24.04
 distrobox enter openjbl-box
-sudo apt update && sudo apt install ./openjbl_<version>-1~ubuntu24.04_all.deb
+sudo apt update && sudo apt install ./openjbl_<version>-1.ubuntu24.04_all.deb
 distrobox-export --app openjbl
 ```

@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -46,6 +47,13 @@ class VersionTests(unittest.TestCase):
         self.assertIsNotNone(url_match, "url missing from PKGBUILD")
         assert url_match is not None
         self.assertEqual(url_match.group(1), openjbl.REPO_URL)
+
+        metainfo_path = REPO_ROOT / "packaging" / "flatpak" / "io.github.Arkanista.OpenJBL.metainfo.xml"
+        root = ET.parse(metainfo_path).getroot()
+        rel = root.find("./releases/release")
+        self.assertIsNotNone(rel, "<release> missing from Flatpak metainfo.xml")
+        assert rel is not None
+        self.assertEqual(rel.attrib.get("version"), openjbl.__version__)
 
     def test_agents_md_documents_version_bump(self) -> None:
         agents_path = REPO_ROOT / "AGENTS.md"

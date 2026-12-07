@@ -23,6 +23,7 @@ Native Linux USB-HID desktop controller for **compatible JBL headphones and earb
   - **Close to tray** toggle (minimize to tray on window close or exit completely).
   - **Start on login** toggle (standard XDG `~/.config/autostart/openjbl.desktop` launching `openjbl --minimized`).
 - **Live Language Switcher**: Instant **EN / PL** switching without restarting the app.
+- **Single Instance & Connection Help**: Only one GUI window runs per session (re-launching raises the active window), with a built-in **Help** troubleshooting dialog and one-click `udev` setup.
 - **Diagnostics**: Built-in collapsible HID Console and standalone `openjbl-probe` CLI.
 
 ---
@@ -33,10 +34,14 @@ Prebuilt packages for every tagged release are built automatically via GitHub Ac
 
 - **Arch Linux (Pacman)**: `openjbl-*.pkg.tar.zst` (`sudo pacman -U openjbl-*.pkg.tar.zst`)
 - **Fedora (latest)**: `openjbl-*.noarch.rpm` (`sudo dnf install ./openjbl-*.noarch.rpm`)
-- **Ubuntu 24.04 LTS, Ubuntu 26.04 LTS, Ubuntu 26.10**: `openjbl_*-1~ubuntu*_all.deb` (`sudo apt install ./openjbl_*.deb`)
-- **Linux Mint 22.3**: `openjbl_*-1~mint22.3_all.deb` (`sudo apt install ./openjbl_*.deb`)
-- **Debian 12 (Bookworm) & Debian 13 (Trixie)**: `openjbl_*-1~debian*_all.deb` (`sudo apt install ./openjbl_*.deb`)
-- **Flatpak (x86_64)**: `OpenJBL-*-x86_64.flatpak` (`flatpak install --user OpenJBL-*-x86_64.flatpak`)
+- **Ubuntu 24.04 LTS, Ubuntu 26.04 LTS, Ubuntu 26.10**: `openjbl_*-1.ubuntu*_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Linux Mint 22.3**: `openjbl_*-1.mint22.3_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Debian 12 (Bookworm) & Debian 13 (Trixie)**: `openjbl_*-1.debian*_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Flatpak (x86_64)**: `OpenJBL-*-x86_64.flatpak`
+  ```bash
+  flatpak remote-add --if-not-exists --user flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+  flatpak install --user OpenJBL-*-x86_64.flatpak
+  ```
 - **AppImage (x86_64)**: `OpenJBL-*-x86_64.AppImage` (`chmod +x OpenJBL-*.AppImage && ./OpenJBL-*.AppImage`)
 
 > **USB-HID Permissions (`udev` rule):**
@@ -88,18 +93,20 @@ If you prefer not to use `makepkg` or `install.sh` (for example, on Debian, Ubun
   ```
 - **Fedora**:
   ```bash
-  sudo dnf install python3 python3-pyqt6 alsa-utils libnotify
+  sudo dnf install python3 python3-pyqt6 qt6-qtsvg alsa-utils libnotify
   ```
 - **openSUSE**:
   ```bash
-  sudo zypper install python3-qt6 alsa-utils libnotify-tools
+  sudo zypper install python3-PyQt6 alsa-utils libnotify-tools
   ```
 - **Arch Linux**:
   ```bash
-  sudo pacman -S python python-pyqt6 alsa-utils libnotify
+  sudo pacman -S python python-pyqt6 qt6-svg alsa-utils libnotify
   ```
 
 ### 2. Grant USB-HID Access (`udev` Rule)
+
+*(Note: Native `.pkg.tar.zst`, `.rpm`, and `.deb` packages as well as `install.sh` perform this step automatically during installation.)*
 
 By default, Linux restricts `/dev/hidraw*` devices to `root`. Copy the included `udev` rule so your local user can communicate with compatible JBL USB devices (`VID 0ecb`):
 
@@ -130,7 +137,7 @@ Optional: add a desktop menu entry for running from this directory:
 
 ```bash
 mkdir -p ~/.local/share/applications
-sed "s|Exec=openjbl|Exec=python3 $(pwd)/openjbl.py|; s|Icon=openjbl|Icon=$(pwd)/assets/openjbl.svg|" openjbl.desktop > ~/.local/share/applications/openjbl.desktop
+sed "s|Exec=openjbl|Exec=python3 \"$(pwd)/openjbl.py\"|; s|Icon=openjbl|Icon=$(pwd)/assets/openjbl.svg|" openjbl.desktop > ~/.local/share/applications/openjbl.desktop
 ```
 
 ---
@@ -154,7 +161,7 @@ sed "s|Exec=openjbl|Exec=python3 $(pwd)/openjbl.py|; s|Icon=openjbl|Icon=$(pwd)/
 OpenJBL uses [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`), with `openjbl/version.py` (`VERSION_INFO`) as the single source of truth:
 
 - The GUI footer, system tray menu, HID startup log, and CLI (`openjbl --version`, `openjbl-probe --version`) display `vX.Y.Z` on exact tagged releases and `vX.Y.Z+g<sha>` when running from an untagged or modified git checkout.
-- To bump the version across `openjbl/version.py` and `PKGBUILD` (and optionally commit + create an annotated `vX.Y.Z` tag):
+- To bump the version across `openjbl/version.py`, `PKGBUILD`, and `packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml` (and optionally commit + create an annotated `vX.Y.Z` tag):
   ```bash
   python3 scripts/bump_version.py patch --dry-run
   python3 scripts/bump_version.py minor --commit-tag
