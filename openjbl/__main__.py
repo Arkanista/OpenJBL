@@ -8,10 +8,7 @@ import signal
 import sys
 from pathlib import Path
 
-from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
-
 from . import APP_ID, APP_NAME, FLATPAK_APP_ID, __version__, get_display_version
-from .ui.main_window import MainWindow
 
 
 def _has_installed_desktop_file(app_id: str) -> bool:
@@ -41,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Start hidden in the system tray (when tray is available)",
     )
     args = parser.parse_args(argv)
+
+    from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
+    from .ui.main_window import MainWindow
 
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
