@@ -3,7 +3,7 @@
 Native Linux USB-HID desktop controller for **compatible JBL headphones and earbuds** (including **JBL Tour Pro 3** connected via its USB-C Smart Charging Case audio transmitter and other Harman/JBL USB devices built on Airoha RACE over USB-HID) — no Bluetooth pairing required.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="OpenJBL desktop interface" width="560">
+  <img src="assets/openjbl-screenshot.png" alt="OpenJBL desktop interface" width="560">
 </p>
 
 ## Compatibility
