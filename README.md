@@ -2,6 +2,10 @@
 
 Native Linux USB-HID desktop controller for **compatible JBL headphones and earbuds** (including **JBL Tour Pro 3** connected via its USB-C Smart Charging Case audio transmitter and other Harman/JBL USB devices built on Airoha RACE over USB-HID) — no Bluetooth pairing required.
 
+<p align="center">
+  <img src="assets/screenshot.png" alt="OpenJBL desktop interface" width="560">
+</p>
+
 ## Compatibility
 
 **OpenJBL** automatically detects any Harman/JBL USB-HID interface (`VID 0x0ECB`) whose HID report descriptor exposes the **Airoha RACE** control collection (`Usage Page 0xFF13`, Report IDs `0x06`/`0x07`), dynamically reads the product name, detects the Airoha chip family (`AB158x`, `AB1568`, `AB1562`, `AB155x`), and matches the corresponding ALSA USB audio card.
