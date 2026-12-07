@@ -17,6 +17,7 @@ echo "==> Creating build virtualenv and installing PyQt6 + PyInstaller..."
 python3 -m venv "$WORK_DIR/venv"
 "$WORK_DIR/venv/bin/python" -m pip install --upgrade pip wheel
 "$WORK_DIR/venv/bin/pip" install PyQt6 pyinstaller
+"$WORK_DIR/venv/bin/python" -c "import pkgutil, PyQt6.QtCore, PyQt6.QtGui, PyQt6.QtWidgets, PyQt6.QtSvg; print('PyQt6 OK:', PyQt6.QtCore.PYQT_VERSION_STR)"
 
 echo "==> Bundling OpenJBL with PyInstaller..."
 "$WORK_DIR/venv/bin/pyinstaller" \
@@ -29,9 +30,16 @@ echo "==> Bundling OpenJBL with PyInstaller..."
     --specpath "$WORK_DIR" \
     --add-data "$REPO_ROOT/assets/openjbl.svg:assets" \
     --add-data "$REPO_ROOT/99-openjbl.rules:." \
+    --hidden-import pkgutil \
+    --hidden-import PyQt6.sip \
     --hidden-import PyQt6.QtSvg \
     --collect-submodules openjbl \
     "$REPO_ROOT/openjbl.py"
+
+if ! find "$WORK_DIR/pyi-dist/openjbl" -path "*/platforms/libq*.so" | grep -q .; then
+    echo "Error: Qt6 platform plugins were not bundled by PyInstaller." >&2
+    exit 1
+fi
 
 echo "==> Assembling AppDir..."
 APPDIR="$WORK_DIR/AppDir"
@@ -68,6 +76,7 @@ chmod +x "$TOOL_BIN"
 )
 
 chmod +x "$OUT_APPIMAGE"
-echo "==> Smoke-testing $OUT_APPIMAGE --version..."
+echo "==> Smoke-testing $OUT_APPIMAGE (--version and offscreen GUI)..."
 "$OUT_APPIMAGE" --appimage-extract-and-run --version
+OPENJBL_SELF_TEST=1 QT_QPA_PLATFORM=offscreen "$OUT_APPIMAGE" --appimage-extract-and-run --demo
 echo "Built $OUT_APPIMAGE"

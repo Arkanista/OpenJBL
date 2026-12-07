@@ -76,10 +76,15 @@ class PackagingTests(unittest.TestCase):
             "debian:12",
             "debian:13",
             "libpython3.11",
+            "libglib2.0-0",
             "flatpak-builder@v6",
             "build-appimage.sh",
         ):
             self.assertIn(target, workflow)
+
+        appimage_script = (REPO_ROOT / "packaging" / "appimage" / "build-appimage.sh").read_text(encoding="utf-8")
+        self.assertIn("--hidden-import pkgutil", appimage_script)
+        self.assertIn("OPENJBL_SELF_TEST=1", appimage_script)
 
     def test_build_udev_command_sandbox_vs_repo(self) -> None:
         from openjbl.hid_transport import build_udev_command

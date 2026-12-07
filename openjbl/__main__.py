@@ -54,6 +54,16 @@ def main(argv: list[str] | None = None) -> int:
     app.setQuitOnLastWindowClosed(False)
 
     window = MainWindow(demo=args.demo)
+    if os.environ.get("OPENJBL_SELF_TEST") == "1":
+        from .ui.help_dialog import ConnectionHelpDialog
+
+        dlg = ConnectionHelpDialog(state=window._active_state(), lang=window._lang, parent=window)
+        dlg.close()
+        app.processEvents()
+        window._force_quit = True
+        window.close()
+        return 0
+
     if not (args.minimized and QSystemTrayIcon.isSystemTrayAvailable()):
         window.show()
 
