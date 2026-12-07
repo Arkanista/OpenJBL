@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from . import APP_ID, APP_NAME, FLATPAK_APP_ID, __version__, get_display_version
+from .single_instance import SingleInstanceGuard
 
 
 def _has_installed_desktop_file(app_id: str) -> bool:
@@ -39,35 +40,58 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
-    from .ui.main_window import MainWindow
+    self_test = os.environ.get("OPENJBL_SELF_TEST") == "1"
+    guard: SingleInstanceGuard | None = None
+    if not self_test:
+        guard = SingleInstanceGuard(app_id=APP_ID)
+        if not guard.acquire(activate_existing=not args.minimized):
+            print(f"{APP_NAME} is already running.", file=sys.stderr)
+            return 0
 
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    try:
+        from PyQt6.QtCore import QSocketNotifier
+        from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
+        from .ui.main_window import MainWindow
 
-    app = QApplication(sys.argv)
-    app.setApplicationName(APP_NAME)
-    app.setApplicationVersion(__version__)
-    if Path("/.flatpak-info").is_file():
-        app.setDesktopFileName(FLATPAK_APP_ID)
-    elif _has_installed_desktop_file(APP_ID):
-        app.setDesktopFileName(APP_ID)
-    app.setQuitOnLastWindowClosed(False)
+        signal.signal(signal.SIGINT, signal.SIG_DFL)
 
-    window = MainWindow(demo=args.demo)
-    if os.environ.get("OPENJBL_SELF_TEST") == "1":
-        from .ui.help_dialog import ConnectionHelpDialog
+        app = QApplication(sys.argv)
+        app.setApplicationName(APP_NAME)
+        app.setApplicationVersion(__version__)
+        if Path("/.flatpak-info").is_file():
+            app.setDesktopFileName(FLATPAK_APP_ID)
+        elif _has_installed_desktop_file(APP_ID):
+            app.setDesktopFileName(APP_ID)
+        app.setQuitOnLastWindowClosed(False)
 
-        dlg = ConnectionHelpDialog(state=window._active_state(), lang=window._lang, parent=window)
-        dlg.close()
-        app.processEvents()
-        window._force_quit = True
-        window.close()
-        return 0
+        window = MainWindow(demo=args.demo)
+        if self_test:
+            from .ui.help_dialog import ConnectionHelpDialog
 
-    if not (args.minimized and QSystemTrayIcon.isSystemTrayAvailable()):
-        window.show()
+            dlg = ConnectionHelpDialog(state=window._active_state(), lang=window._lang, parent=window)
+            dlg.close()
+            app.processEvents()
+            window._force_quit = True
+            window.close()
+            return 0
 
-    return app.exec()
+        if guard is not None and guard.server_fileno is not None:
+            notifier = QSocketNotifier(guard.server_fileno, QSocketNotifier.Type.Read, window)
+
+            def _on_instance_msg(_fd: int) -> None:
+                if "SHOW" in guard.poll_commands():
+                    window._restore_from_tray()
+
+            notifier.activated.connect(_on_instance_msg)
+            window._instance_notifier = notifier  # type: ignore[attr-defined]
+
+        if not (args.minimized and QSystemTrayIcon.isSystemTrayAvailable()):
+            window.show()
+
+        return app.exec()
+    finally:
+        if guard is not None:
+            guard.release()
 
 
 if __name__ == "__main__":
