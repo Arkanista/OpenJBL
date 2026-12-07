@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import copy
-import os
 import platform
 import queue
 import re
-import shlex
 import time
 
 from PyQt6.QtCore import PYQT_VERSION_STR, QSettings, QThread, QTimer, Qt, pyqtSignal
@@ -30,7 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, REPO_SLUG, REPO_URL, UDEV_RULE_NAME, get_display_version
+from .. import APP_NAME, REPO_SLUG, REPO_URL, get_display_version
 from ..audio_mixer import (
     AudioState,
     get_audio_state,
@@ -40,10 +38,11 @@ from ..audio_mixer import (
     set_output_volume,
 )
 from ..autostart import is_autostart_enabled, set_autostart_enabled
-from ..hid_transport import JblDeviceController
+from ..hid_transport import JblDeviceController, build_udev_command
 from ..i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, normalize_language, tr
 from ..notifications import BatteryNotifier
 from ..race_protocol import AncMode, BatteryState, DeviceState, RaceChipFamily
+from .help_dialog import ConnectionHelpDialog
 from .logo import JblLogoWidget, build_app_icon
 from .theme import APP_QSS, JBL_TEXT_DIM, JBL_TEXT_MUTED
 from .tray import JblSystemTray
@@ -496,6 +495,12 @@ class MainWindow(QMainWindow):
         self._reprobe_btn.clicked.connect(self._on_reprobe_clicked)
         footer.addWidget(self._reprobe_btn)
 
+        self._help_btn = QPushButton()
+        self._help_btn.setObjectName("ActionBtn")
+        self._help_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._help_btn.clicked.connect(self._open_help_dialog)
+        footer.addWidget(self._help_btn)
+
         main_layout.addLayout(footer)
 
         self._console = QPlainTextEdit()
@@ -540,6 +545,7 @@ class MainWindow(QMainWindow):
             tray.autostart_toggled.connect(self._set_autostart_enabled)
             tray.test_notification_requested.connect(self._on_test_notification)
             tray.refresh_requested.connect(self._on_refresh_clicked)
+            tray.help_requested.connect(self._open_help_dialog)
             tray.quit_requested.connect(self._quit_app)
             tray.set_notifications_enabled(self._notifications_enabled)
             tray.set_close_to_tray(self._close_to_tray)
@@ -579,6 +585,8 @@ class MainWindow(QMainWindow):
             tr(lang, "btn_console_open" if self._console.isVisible() else "btn_console_closed")
         )
         self._reprobe_btn.setText(tr(lang, "btn_reprobe"))
+        self._help_btn.setText(tr(lang, "btn_help"))
+        self._help_btn.setToolTip(tr(lang, "btn_help_tooltip"))
         self._version_lbl.setToolTip(
             tr(
                 lang,
@@ -834,35 +842,13 @@ class MainWindow(QMainWindow):
             cursor.removeSelectedText()
             cursor.deleteChar()
 
+    def _open_help_dialog(self) -> None:
+        dlg = ConnectionHelpDialog(state=self._active_state(), lang=self._lang, parent=self)
+        dlg.reprobe_requested.connect(self._on_reprobe_clicked)
+        dlg.exec()
+
     def _copy_udev_command(self) -> None:
-        root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        rule_src = os.path.join(root_dir, UDEV_RULE_NAME)
-        in_sandbox = os.path.exists("/.flatpak-info") or bool(os.environ.get("APPIMAGE"))
-        if in_sandbox or not os.path.exists(rule_src):
-            host_rule = f"/usr/lib/udev/rules.d/{UDEV_RULE_NAME}"
-            if not in_sandbox and os.path.exists(host_rule):
-                cmd = (
-                    f"sudo cp {shlex.quote(host_rule)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
-                    "sudo udevadm control --reload-rules && "
-                    "sudo udevadm trigger --subsystem-match=hidraw"
-                )
-            else:
-                rule_line = (
-                    'SUBSYSTEM=="hidraw", KERNEL=="hidraw*", '
-                    'ATTRS{idVendor}=="0ecb", GROUP:="input", MODE:="0660", TAG+="uaccess"'
-                )
-                cmd = (
-                    f"printf '%s\\n' {shlex.quote(rule_line)} | "
-                    f"sudo tee /etc/udev/rules.d/{UDEV_RULE_NAME} >/dev/null && "
-                    "sudo udevadm control --reload-rules && "
-                    "sudo udevadm trigger --subsystem-match=hidraw"
-                )
-        else:
-            cmd = (
-                f"sudo cp {shlex.quote(rule_src)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
-                "sudo udevadm control --reload-rules && "
-                "sudo udevadm trigger --subsystem-match=hidraw"
-            )
+        cmd = build_udev_command()
         cb = QApplication.clipboard()
         if cb is not None:
             cb.setText(cmd)

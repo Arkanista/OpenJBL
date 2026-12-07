@@ -81,6 +81,26 @@ class PackagingTests(unittest.TestCase):
         ):
             self.assertIn(target, workflow)
 
+    def test_build_udev_command_sandbox_vs_repo(self) -> None:
+        from openjbl.hid_transport import build_udev_command
+
+        with patch("openjbl.hid_transport.os.path.exists", side_effect=lambda p: True), patch.dict(
+            os.environ, {"APPIMAGE": "/tmp/OpenJBL.AppImage"}
+        ):
+            cmd_appimage = build_udev_command()
+            self.assertIn("sudo tee /etc/udev/rules.d/99-openjbl.rules", cmd_appimage)
+            self.assertIn("udevadm control --reload-rules", cmd_appimage)
+
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("APPIMAGE", None)
+            with patch(
+                "openjbl.hid_transport.os.path.exists",
+                side_effect=lambda p: False if p == "/.flatpak-info" else True,
+            ):
+                cmd_repo = build_udev_command()
+                self.assertIn("sudo cp ", cmd_repo)
+                self.assertIn("99-openjbl.rules", cmd_repo)
+
 
 if __name__ == "__main__":
     unittest.main()

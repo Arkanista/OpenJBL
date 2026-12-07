@@ -9,10 +9,11 @@ import fcntl
 import glob
 import os
 import re
+import shlex
 import time
 from typing import Callable
 
-from . import KNOWN_USB_MODELS, VID
+from . import KNOWN_USB_MODELS, UDEV_RULE_NAME, VID
 from .race_protocol import (
     CMD_ANC_SET,
     CMD_CASE_BATTERY,
@@ -175,6 +176,35 @@ def find_jbl_hidraw(vid: int = VID, pid: int | None = None) -> str | None:
     """Locate the first /dev/hidrawN node for a compatible JBL USB device."""
     dev = find_jbl_device(vid=vid, pid=pid)
     return dev.path if dev else None
+
+
+_UDEV_RULE_LINE = (
+    'SUBSYSTEM=="hidraw", KERNEL=="hidraw*", '
+    'ATTRS{idVendor}=="0ecb", GROUP:="input", MODE:="0660", TAG+="uaccess"'
+)
+
+
+def build_udev_command() -> str:
+    """Return the shortest host command to install and reload 99-openjbl.rules."""
+    in_sandbox = os.path.exists("/.flatpak-info") or bool(os.environ.get("APPIMAGE"))
+    if not in_sandbox:
+        root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        repo_rule = os.path.join(root_dir, UDEV_RULE_NAME)
+        host_rule = f"/usr/lib/udev/rules.d/{UDEV_RULE_NAME}"
+        rule_src = repo_rule if os.path.exists(repo_rule) else host_rule
+        if os.path.exists(rule_src):
+            return (
+                f"sudo cp {shlex.quote(rule_src)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
+                "sudo udevadm control --reload-rules && "
+                "sudo udevadm trigger --subsystem-match=hidraw"
+            )
+
+    return (
+        f"printf '%s\\n' {shlex.quote(_UDEV_RULE_LINE)} | "
+        f"sudo tee /etc/udev/rules.d/{UDEV_RULE_NAME} >/dev/null && "
+        "sudo udevadm control --reload-rules && "
+        "sudo udevadm trigger --subsystem-match=hidraw"
+    )
 
 
 def encode_hid_report(frame: RaceFrame, framing: HidFraming) -> bytes:

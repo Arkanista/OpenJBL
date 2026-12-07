@@ -22,6 +22,7 @@ class JblSystemTray(QSystemTrayIcon):
     autostart_toggled = pyqtSignal(bool)
     test_notification_requested = pyqtSignal()
     refresh_requested = pyqtSignal()
+    help_requested = pyqtSignal()
     quit_requested = pyqtSignal()
 
     def __init__(self, lang: str = DEFAULT_LANGUAGE, parent: QWidget | None = None) -> None:
@@ -94,6 +95,10 @@ class JblSystemTray(QSystemTrayIcon):
         self._open_act.triggered.connect(self.show_requested.emit)
         self._menu.addAction(self._open_act)
 
+        self._help_act = QAction("", self._menu)
+        self._help_act.triggered.connect(self.help_requested.emit)
+        self._menu.addAction(self._help_act)
+
         self._github_act = QAction("", self._menu)
         self._github_act.triggered.connect(lambda: QDesktopServices.openUrl(QUrl(REPO_URL)))
         self._menu.addAction(self._github_act)
@@ -124,6 +129,7 @@ class JblSystemTray(QSystemTrayIcon):
         self._test_notify_act.setText(tr(lang, "tray_test_notify"))
         self._refresh_act.setText(tr(lang, "tray_refresh"))
         self._open_act.setText(tr(lang, "tray_open"))
+        self._help_act.setText(tr(lang, "tray_help"))
         self._github_act.setText(tr(lang, "tray_github"))
         self._quit_act.setText(tr(lang, "tray_quit"))
         self.update_state(self._last_state, demo=self._last_demo)
