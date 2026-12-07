@@ -7,7 +7,7 @@ import re
 import subprocess
 from pathlib import Path
 
-VERSION_INFO: tuple[int, int, int] = (0, 4, 1)
+VERSION_INFO: tuple[int, int, int] = (0, 5, 0)
 __version__: str = ".".join(str(x) for x in VERSION_INFO)
 
 SEMVER_RE = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
