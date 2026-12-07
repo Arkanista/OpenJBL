@@ -39,6 +39,7 @@ class PackagingTests(unittest.TestCase):
     def test_packaging_files_and_syntax(self) -> None:
         required_files = (
             REPO_ROOT / "packaging" / "deb" / "build-deb.sh",
+            REPO_ROOT / "packaging" / "rpm" / "build-rpm.sh",
             REPO_ROOT / "packaging" / "appimage" / "build-appimage.sh",
             REPO_ROOT / "packaging" / "flatpak" / "io.github.Arkanista.OpenJBL.yml",
             REPO_ROOT / "packaging" / "flatpak" / "io.github.Arkanista.OpenJBL.desktop",
@@ -51,6 +52,7 @@ class PackagingTests(unittest.TestCase):
 
         for script in (
             REPO_ROOT / "packaging" / "deb" / "build-deb.sh",
+            REPO_ROOT / "packaging" / "rpm" / "build-rpm.sh",
             REPO_ROOT / "packaging" / "appimage" / "build-appimage.sh",
         ):
             proc = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
@@ -64,12 +66,16 @@ class PackagingTests(unittest.TestCase):
         workflow = (REPO_ROOT / ".github" / "workflows" / "packages.yml").read_text(encoding="utf-8")
         for target in (
             "archlinux:base-devel",
+            "qt6-svg",
+            "fedora:latest",
+            "build-rpm.sh",
             "ubuntu:24.04",
             "ubuntu:26.04",
             "ubuntu:26.10",
             "linuxmintd/mint22.3-amd64",
             "debian:12",
             "debian:13",
+            "libpython3.11",
             "flatpak-builder@v6",
             "build-appimage.sh",
         ):

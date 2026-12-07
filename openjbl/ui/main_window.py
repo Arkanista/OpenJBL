@@ -837,13 +837,32 @@ class MainWindow(QMainWindow):
     def _copy_udev_command(self) -> None:
         root_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         rule_src = os.path.join(root_dir, UDEV_RULE_NAME)
-        if not os.path.exists(rule_src):
-            rule_src = f"/usr/lib/udev/rules.d/{UDEV_RULE_NAME}"
-        cmd = (
-            f"sudo cp {shlex.quote(rule_src)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
-            "sudo udevadm control --reload-rules && "
-            "sudo udevadm trigger --subsystem-match=hidraw"
-        )
+        in_sandbox = os.path.exists("/.flatpak-info") or bool(os.environ.get("APPIMAGE"))
+        if in_sandbox or not os.path.exists(rule_src):
+            host_rule = f"/usr/lib/udev/rules.d/{UDEV_RULE_NAME}"
+            if not in_sandbox and os.path.exists(host_rule):
+                cmd = (
+                    f"sudo cp {shlex.quote(host_rule)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
+                    "sudo udevadm control --reload-rules && "
+                    "sudo udevadm trigger --subsystem-match=hidraw"
+                )
+            else:
+                rule_line = (
+                    'SUBSYSTEM=="hidraw", KERNEL=="hidraw*", '
+                    'ATTRS{idVendor}=="0ecb", GROUP:="input", MODE:="0660", TAG+="uaccess"'
+                )
+                cmd = (
+                    f"printf '%s\\n' {shlex.quote(rule_line)} | "
+                    f"sudo tee /etc/udev/rules.d/{UDEV_RULE_NAME} >/dev/null && "
+                    "sudo udevadm control --reload-rules && "
+                    "sudo udevadm trigger --subsystem-match=hidraw"
+                )
+        else:
+            cmd = (
+                f"sudo cp {shlex.quote(rule_src)} /etc/udev/rules.d/{UDEV_RULE_NAME} && "
+                "sudo udevadm control --reload-rules && "
+                "sudo udevadm trigger --subsystem-match=hidraw"
+            )
         cb = QApplication.clipboard()
         if cb is not None:
             cb.setText(cmd)

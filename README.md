@@ -28,11 +28,16 @@ Native Linux USB-HID desktop controller for **compatible JBL headphones and earb
 Prebuilt packages for every tagged release are built automatically via GitHub Actions and attached to [**GitHub Releases**](https://github.com/Arkanista/OpenJBL/releases):
 
 - **Arch Linux (Pacman)**: `openjbl-*.pkg.tar.zst` (`sudo pacman -U openjbl-*.pkg.tar.zst`)
+- **Fedora (latest)**: `openjbl-*.noarch.rpm` (`sudo dnf install ./openjbl-*.noarch.rpm`)
 - **Ubuntu 24.04 LTS, Ubuntu 26.04 LTS, Ubuntu 26.10**: `openjbl_*-1~ubuntu*_all.deb` (`sudo apt install ./openjbl_*.deb`)
 - **Linux Mint 22.3**: `openjbl_*-1~mint22.3_all.deb` (`sudo apt install ./openjbl_*.deb`)
 - **Debian 12 (Bookworm) & Debian 13 (Trixie)**: `openjbl_*-1~debian*_all.deb` (`sudo apt install ./openjbl_*.deb`)
 - **Flatpak (x86_64)**: `OpenJBL-*-x86_64.flatpak` (`flatpak install --user OpenJBL-*-x86_64.flatpak`)
 - **AppImage (x86_64)**: `OpenJBL-*-x86_64.AppImage` (`chmod +x OpenJBL-*.AppImage && ./OpenJBL-*.AppImage`)
+
+> **USB-HID Permissions (`udev` rule):**
+> - **Arch (`.pkg.tar.zst`), Fedora (`.rpm`) & `.deb` packages**: install and reload `99-openjbl.rules` **automatically** during package installation — no manual `udev` step required.
+> - **Flatpak & AppImage**: cannot write to `/etc/udev/rules.d/` because they run sandboxed or unprivileged, so install `99-openjbl.rules` once manually (using the in-app **Copy udev command** button or the commands in the guide below).
 
 > **Using an Immutable Linux distribution** (Fedora Silverblue, Kinoite, Bazzite, SteamOS, NixOS, openSUSE Aeon/Kalpa, Vanilla OS)?
 > See the dedicated [**Immutable Linux Installation Guide**](docs/IMMUTABLE_LINUX.md) for Flatpak/AppImage setup and persistent `udev` rules.
