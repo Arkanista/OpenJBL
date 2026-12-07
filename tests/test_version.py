@@ -1,0 +1,80 @@
+"""Unit tests for OpenJBL Semantic Versioning and release helpers."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT))
+
+import openjbl
+from openjbl.version import VERSION_INFO, __version__, bump_semver, get_display_version, parse_version
+
+
+class VersionTests(unittest.TestCase):
+    def test_version_exports_match(self) -> None:
+        self.assertEqual(openjbl.__version__, __version__)
+        self.assertEqual(
+            __version__,
+            f"{VERSION_INFO[0]}.{VERSION_INFO[1]}.{VERSION_INFO[2]}",
+        )
+        self.assertTrue(get_display_version(include_git=False).startswith(f"v{__version__}"))
+
+    def test_parse_and_bump_semver(self) -> None:
+        self.assertEqual(parse_version("0.2.0"), (0, 2, 0))
+        self.assertEqual(bump_semver("0.2.0", "patch"), "0.2.1")
+        self.assertEqual(bump_semver("0.2.5", "minor"), "0.3.0")
+        self.assertEqual(bump_semver("1.4.9", "major"), "2.0.0")
+        self.assertEqual(bump_semver("0.2.0", "1.0.0"), "1.0.0")
+
+        for bad in ("v0.2.0", "01.2.3", "1.2", "1.2.3-beta", "not-a-version"):
+            with self.assertRaises(ValueError):
+                parse_version(bad)
+
+    def test_pkgbuild_pkgver_in_sync(self) -> None:
+        pkgbuild = (REPO_ROOT / "PKGBUILD").read_text(encoding="utf-8")
+        match = re.search(r"^pkgver=([^\s]+)$", pkgbuild, re.MULTILINE)
+        self.assertIsNotNone(match, "pkgver missing from PKGBUILD")
+        assert match is not None
+        self.assertEqual(match.group(1), openjbl.__version__)
+
+    def test_cli_version_flags(self) -> None:
+        gui_res = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "openjbl.py"), "--version"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(gui_res.returncode, 0, gui_res.stderr)
+        self.assertIn(f"v{__version__}", gui_res.stdout.strip())
+
+        probe_res = subprocess.run(
+            [sys.executable, "-m", "openjbl.probe", "--version"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(probe_res.returncode, 0, probe_res.stderr)
+        self.assertIn(f"v{__version__}", probe_res.stdout.strip())
+
+    def test_bump_script_dry_run(self) -> None:
+        expected_next = bump_semver(__version__, "patch")
+        res = subprocess.run(
+            [sys.executable, str(REPO_ROOT / "scripts" / "bump_version.py"), "patch", "--dry-run"],
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(f"{__version__} -> {expected_next}", res.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,7 +6,7 @@ from PyQt6.QtCore import pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
 
-from .. import APP_NAME
+from .. import APP_NAME, get_display_version
 from ..i18n import DEFAULT_LANGUAGE, tr
 from ..race_protocol import AncMode, DeviceState
 from .logo import build_app_icon
@@ -33,6 +33,10 @@ class JblSystemTray(QSystemTrayIcon):
         self.setToolTip(tr(self._lang, "tray_waiting"))
 
         self._menu = QMenu(parent)
+
+        self._version_action = QAction(f"{APP_NAME} {get_display_version()}", self._menu)
+        self._version_action.setEnabled(False)
+        self._menu.addAction(self._version_action)
 
         self._batt_action = QAction("", self._menu)
         self._batt_action.setEnabled(False)

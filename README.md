@@ -113,6 +113,7 @@ sed "s|Exec=openjbl|Exec=python3 $(pwd)/openjbl.py|; s|Icon=openjbl|Icon=$(pwd)/
 ## Usage
 
 - Launch GUI: `openjbl` (or `python3 openjbl.py`)
+- Show version: `openjbl --version` / `openjbl-probe --version`
 - Start minimized in tray: `openjbl --minimized`
 - Preview UI without hardware: `openjbl --demo`
 - CLI device discovery / probe / passive HID monitor / ANC switch:
@@ -122,6 +123,18 @@ sed "s|Exec=openjbl|Exec=python3 $(pwd)/openjbl.py|; s|Icon=openjbl|Icon=$(pwd)/
   openjbl-probe --listen 15
   openjbl-probe --set-anc anc
   ```
+
+## Versioning
+
+OpenJBL uses [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`), with `openjbl/version.py` (`VERSION_INFO`) as the single source of truth:
+
+- The GUI footer, system tray menu, HID startup log, and CLI (`openjbl --version`, `openjbl-probe --version`) display `vX.Y.Z` on exact tagged releases and `vX.Y.Z+g<sha>` when running from an untagged or modified git checkout.
+- To bump the version across `openjbl/version.py` and `PKGBUILD` (and optionally commit + create an annotated `vX.Y.Z` tag):
+  ```bash
+  python3 scripts/bump_version.py patch --dry-run
+  python3 scripts/bump_version.py minor --commit-tag
+  ```
+  You can also pass `major` or an explicit `X.Y.Z` version.
 
 ## Running Tests
 

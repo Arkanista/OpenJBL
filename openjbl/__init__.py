@@ -1,6 +1,6 @@
 """OpenJBL — native Linux USB-HID controller for compatible JBL headphones and earbuds."""
 
-__version__ = "0.1.0"
+from .version import VERSION_INFO, __version__, get_display_version
 
 APP_NAME = "OpenJBL"
 APP_ID = "openjbl"

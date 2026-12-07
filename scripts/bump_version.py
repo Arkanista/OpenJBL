@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Zero-dependency SemVer bump helper for OpenJBL."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from openjbl.version import __version__, bump_semver, parse_version
+
+VERSION_FILE = REPO_ROOT / "openjbl" / "version.py"
+PKGBUILD_FILE = REPO_ROOT / "PKGBUILD"
+
+_VERSION_INFO_RE = re.compile(
+    r"^(VERSION_INFO:\s*tuple\[int,\s*int,\s*int\]\s*=\s*)\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)",
+    re.MULTILINE,
+)
+_PKGVER_RE = re.compile(r"^(pkgver=).*$", re.MULTILINE)
+_PKGREL_RE = re.compile(r"^(pkgrel=).*$", re.MULTILINE)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Bump OpenJBL version in version.py and PKGBUILD.")
+    parser.add_argument(
+        "target",
+        help="Bump kind ('patch', 'minor', 'major') or explicit semantic version (X.Y.Z)",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Show planned changes without writing files")
+    parser.add_argument(
+        "--commit-tag",
+        action="store_true",
+        help="Stage updated files, commit, and create an annotated vX.Y.Z git tag",
+    )
+    args = parser.parse_args(argv)
+
+    try:
+        new_version = bump_semver(__version__, args.target)
+        major, minor, patch = parse_version(new_version)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"Version bump: {__version__} -> {new_version}")
+    if args.dry_run:
+        print("[dry-run] Would update:")
+        print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}: VERSION_INFO = ({major}, {minor}, {patch})")
+        print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}: pkgver={new_version}, pkgrel=1")
+        return 0
+
+    ver_text = VERSION_FILE.read_text(encoding="utf-8")
+    new_ver_text, ver_subs = _VERSION_INFO_RE.subn(rf"\g<1>({major}, {minor}, {patch})", ver_text, count=1)
+    if ver_subs != 1:
+        print(f"Error: Failed to locate VERSION_INFO in {VERSION_FILE}", file=sys.stderr)
+        return 1
+
+    pkg_text = PKGBUILD_FILE.read_text(encoding="utf-8")
+    new_pkg_text, pkg_subs = _PKGVER_RE.subn(rf"\g<1>{new_version}", pkg_text, count=1)
+    new_pkg_text, rel_subs = _PKGREL_RE.subn(r"\g<1>1", new_pkg_text, count=1)
+    if pkg_subs != 1 or rel_subs != 1:
+        print(f"Error: Failed to locate pkgver/pkgrel in {PKGBUILD_FILE}", file=sys.stderr)
+        return 1
+
+    VERSION_FILE.write_text(new_ver_text, encoding="utf-8")
+    PKGBUILD_FILE.write_text(new_pkg_text, encoding="utf-8")
+
+    print("Updated files:")
+    print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}")
+    print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}")
+
+    tag = f"v{new_version}"
+    if args.commit_tag:
+        subprocess.run(
+            ["git", "add", str(VERSION_FILE.relative_to(REPO_ROOT)), str(PKGBUILD_FILE.relative_to(REPO_ROOT))],
+            cwd=REPO_ROOT,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "commit", "-m", f"Bump version to {tag}"],
+            cwd=REPO_ROOT,
+            check=True,
+        )
+        subprocess.run(
+            ["git", "tag", "-a", tag, "-m", f"OpenJBL {tag}"],
+            cwd=REPO_ROOT,
+            check=True,
+        )
+        print(f"Committed and tagged {tag}.")
+    else:
+        print("\nNext steps to commit and tag:")
+        print(f"  git add openjbl/version.py PKGBUILD")
+        print(f'  git commit -m "Bump version to {tag}"')
+        print(f'  git tag -a {tag} -m "OpenJBL {tag}"')
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

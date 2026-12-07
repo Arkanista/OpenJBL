@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import copy
 import os
+import platform
 import queue
 import re
 import time
 
-from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, pyqtSignal
+from PyQt6.QtCore import PYQT_VERSION_STR, QSettings, QThread, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QCloseEvent
 from PyQt6.QtWidgets import (
     QApplication,
@@ -28,7 +29,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import APP_NAME, UDEV_RULE_NAME
+from .. import APP_NAME, UDEV_RULE_NAME, get_display_version
 from ..audio_mixer import (
     AudioState,
     get_audio_state,
@@ -179,6 +180,10 @@ class MainWindow(QMainWindow):
 
         self._build_ui()
         self._apply_language()
+        self._append_log(
+            f"[{time.strftime('%H:%M:%S')}] "
+            f"{tr(self._lang, 'log_app_started', app=APP_NAME, version=get_display_version())}"
+        )
         self.resize(700, max(680, self.minimumSizeHint().height()))
         self._setup_tray()
 
@@ -480,6 +485,11 @@ class MainWindow(QMainWindow):
         self._reprobe_btn.clicked.connect(self._on_reprobe_clicked)
         footer.addWidget(self._reprobe_btn)
 
+        self._version_lbl = QLabel(f"{APP_NAME} {get_display_version()}")
+        self._version_lbl.setObjectName("VersionLabel")
+        self._version_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        footer.addWidget(self._version_lbl)
+
         main_layout.addLayout(footer)
 
         self._console = QPlainTextEdit()
@@ -540,6 +550,16 @@ class MainWindow(QMainWindow):
             tr(lang, "btn_console_open" if self._console.isVisible() else "btn_console_closed")
         )
         self._reprobe_btn.setText(tr(lang, "btn_reprobe"))
+        self._version_lbl.setToolTip(
+            tr(
+                lang,
+                "version_tooltip",
+                app=APP_NAME,
+                version=get_display_version(),
+                python=platform.python_version(),
+                qt=PYQT_VERSION_STR,
+            )
+        )
 
         self._batt_left.set_language(lang)
         self._batt_right.set_language(lang)

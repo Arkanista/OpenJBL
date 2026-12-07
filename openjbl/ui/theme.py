@@ -215,6 +215,13 @@ QPlainTextEdit#HidConsole {{
     padding: 8px;
 }}
 
+QLabel#VersionLabel {{
+    color: {JBL_TEXT_DIM};
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 4px;
+}}
+
 QCheckBox {{
     color: {JBL_TEXT};
     spacing: 8px;

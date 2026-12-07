@@ -7,7 +7,7 @@ import os
 import sys
 import time
 
-from . import APP_NAME, UDEV_RULE_NAME, VID
+from . import APP_NAME, UDEV_RULE_NAME, VID, get_display_version
 from .hid_transport import (
     HidError,
     HidFraming,
@@ -182,6 +182,12 @@ def run_set_anc(transport: JblHidTransport, mode: AncMode) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=f"{APP_NAME} — USB HID diagnostic probe for JBL devices")
+    parser.add_argument(
+        "-V",
+        "--version",
+        action="version",
+        version=f"{APP_NAME} Probe {get_display_version()}",
+    )
     parser.add_argument("--list", action="store_true", help="List detected compatible JBL USB-HID devices")
     parser.add_argument("--probe", action="store_true", help="Run full read-only probe (default)")
     parser.add_argument("--listen", type=float, metavar="SECONDS", help="Passively listen for HID reports")
