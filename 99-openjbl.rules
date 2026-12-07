@@ -1,0 +1,2 @@
+# Allow active local user and input group to access compatible Harman/JBL USB HID devices (VID 0ecb)
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="0ecb", GROUP:="input", MODE:="0660", TAG+="uaccess"

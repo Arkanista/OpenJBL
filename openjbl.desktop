@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=OpenJBL
+GenericName=JBL USB Headphones Controller
+GenericName[pl]=Kontroler słuchawek JBL USB
+Comment=USB-HID battery monitor and ANC controller for compatible JBL devices
+Comment[pl]=Monitor baterii i kontrola ANC dla kompatybilnych słuchawek JBL po USB-HID
+Exec=openjbl
+Icon=openjbl
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+StartupWMClass=openjbl

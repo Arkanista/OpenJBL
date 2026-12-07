@@ -1,43 +1,15 @@
-"""KDE Plasma / Freedesktop system tray integration for JBL Tour Hub."""
+"""KDE Plasma / Freedesktop system tray integration for OpenJBL."""
 
 from __future__ import annotations
 
-from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QColor, QFont, QIcon, QPainter, QPixmap
+from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtGui import QAction, QActionGroup
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon, QWidget
 
+from .. import APP_NAME
 from ..i18n import DEFAULT_LANGUAGE, tr
 from ..race_protocol import AncMode, DeviceState
-from .theme import JBL_ORANGE
-
-
-def build_tray_icon(anc_mode: AncMode = AncMode.UNKNOWN) -> QIcon:
-    """Render a crisp 64x64 JBL badge icon with subtle ANC dot indicator."""
-    pm = QPixmap(64, 64)
-    pm.fill(Qt.GlobalColor.transparent)
-
-    p = QPainter(pm)
-    p.setRenderHint(QPainter.RenderHint.Antialiasing)
-
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(JBL_ORANGE))
-    p.drawRoundedRect(QRectF(4, 4, 56, 56), 14, 14)
-
-    p.setPen(QColor("#FFFFFF"))
-    p.setFont(QFont("DejaVu Sans", 19, QFont.Weight.Black))
-    p.drawText(QRectF(4, 10, 56, 44), Qt.AlignmentFlag.AlignCenter, "JBL")
-
-    if anc_mode == AncMode.ANC:
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#22C55E"))
-        p.drawEllipse(QRectF(45, 45, 13, 13))
-    elif anc_mode in (AncMode.AMBIENT_AWARE, AncMode.TALK_THRU):
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor("#38BDF8"))
-        p.drawEllipse(QRectF(45, 45, 13, 13))
-
-    p.end()
-    return QIcon(pm)
+from .logo import build_app_icon
 
 
 class JblSystemTray(QSystemTrayIcon):
@@ -53,7 +25,7 @@ class JblSystemTray(QSystemTrayIcon):
     quit_requested = pyqtSignal()
 
     def __init__(self, lang: str = DEFAULT_LANGUAGE, parent: QWidget | None = None) -> None:
-        super().__init__(build_tray_icon(), parent)
+        super().__init__(build_app_icon(), parent)
         self._lang = lang
         self._last_state = DeviceState()
         self._last_demo = False
@@ -175,6 +147,7 @@ class JblSystemTray(QSystemTrayIcon):
         c_txt = f"{b.case}%" if b.case is not None else "--%"
 
         prefix = "[DEMO] " if demo else ""
+        device = state.device_name or APP_NAME
         self._batt_action.setText(
             tr(self._lang, "tray_batt_fmt", prefix=prefix, left=l_txt, right=r_txt, case=c_txt)
         )
@@ -185,6 +158,7 @@ class JblSystemTray(QSystemTrayIcon):
                     self._lang,
                     "tray_tooltip_connected",
                     prefix=prefix,
+                    device=device,
                     left=l_txt,
                     right=r_txt,
                     case=c_txt,
@@ -201,4 +175,4 @@ class JblSystemTray(QSystemTrayIcon):
             act.setChecked(state.anc_mode == mode)
             act.blockSignals(False)
 
-        self.setIcon(build_tray_icon(state.anc_mode if (state.connected or demo) else AncMode.UNKNOWN))
+        self.setIcon(build_app_icon(state.anc_mode if (state.connected or demo) else AncMode.UNKNOWN))

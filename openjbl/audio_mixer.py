@@ -1,4 +1,4 @@
-"""ALSA USB Audio card mixer helper for JBL Tour Pro 3 (card J3)."""
+"""ALSA USB Audio card mixer helper for compatible JBL/Harman USB audio devices."""
 
 from __future__ import annotations
 
@@ -21,19 +21,32 @@ class AudioState:
 
 _PCT_RE = re.compile(r"\[(\d+)%\]")
 _SWITCH_RE = re.compile(r"\[(on|off)\]")
-_CARD_LINE_RE = re.compile(r"^\s*(\d+)\s+\[(\S+)\s*\]:.*JBL Tour Pro 3", re.IGNORECASE)
+_CARD_LINE_RE = re.compile(r"^\s*(\d+)\s+\[(\S+)\s*\]:\s*(.*)$")
 
 
-def find_jbl_alsa_card() -> str | None:
-    """Return ALSA card ID/name for JBL Tour Pro 3, or None if unplugged."""
+def find_jbl_alsa_card(preferred_name: str | None = None) -> str | None:
+    """Return ALSA card ID/name matching preferred_name or any JBL/Harman USB audio card."""
+    cards: list[tuple[str, str]] = []
     try:
         with open("/proc/asound/cards", "r", encoding="utf-8", errors="ignore") as f:
             for line in f:
                 m = _CARD_LINE_RE.match(line)
                 if m:
-                    return m.group(2)
+                    cards.append((m.group(2), m.group(3)))
     except OSError:
-        pass
+        return None
+
+    if preferred_name:
+        needle = preferred_name.lower()
+        for short_name, desc in cards:
+            if needle in desc.lower() or needle in short_name.lower():
+                return short_name
+
+    for short_name, desc in cards:
+        low = desc.lower()
+        if "jbl" in low or "harman" in low:
+            return short_name
+
     return None
 
 
@@ -59,9 +72,9 @@ def _parse_scontents(output: str, card: str) -> AudioState:
 
     for line in output.splitlines():
         if line.startswith("Simple mixer control "):
-            if "'PCM'" in line:
+            if "'PCM'" in line or "'Speaker'" in line or "'Headphone'" in line:
                 section = "pcm"
-            elif "'Mic'" in line:
+            elif "'Mic'" in line or "'Capture'" in line:
                 section = "mic"
             else:
                 section = None
@@ -85,8 +98,8 @@ def _parse_scontents(output: str, card: str) -> AudioState:
     return state
 
 
-def get_audio_state() -> AudioState:
-    card = find_jbl_alsa_card()
+def get_audio_state(preferred_name: str | None = None) -> AudioState:
+    card = find_jbl_alsa_card(preferred_name)
     if not card:
         return AudioState(available=False)
     out = _run_amixer(card, ["scontents"])
@@ -95,31 +108,45 @@ def get_audio_state() -> AudioState:
     return _parse_scontents(out, card)
 
 
-def set_output_volume(percent: int) -> bool:
-    card = find_jbl_alsa_card()
+def set_output_volume(percent: int, preferred_name: str | None = None) -> bool:
+    card = find_jbl_alsa_card(preferred_name)
     if not card:
         return False
     val = max(0, min(100, int(percent)))
-    return _run_amixer(card, ["sset", "PCM", f"{val}%"]) is not None
+    for ctl in ("PCM", "Speaker", "Headphone"):
+        if _run_amixer(card, ["sset", ctl, f"{val}%"]) is not None:
+            return True
+    return False
 
 
-def set_output_mute(muted: bool) -> bool:
-    card = find_jbl_alsa_card()
+def set_output_mute(muted: bool, preferred_name: str | None = None) -> bool:
+    card = find_jbl_alsa_card(preferred_name)
     if not card:
         return False
-    return _run_amixer(card, ["sset", "PCM", "mute" if muted else "unmute"]) is not None
+    mode = "mute" if muted else "unmute"
+    for ctl in ("PCM", "Speaker", "Headphone"):
+        if _run_amixer(card, ["sset", ctl, mode]) is not None:
+            return True
+    return False
 
 
-def set_mic_volume(percent: int) -> bool:
-    card = find_jbl_alsa_card()
+def set_mic_volume(percent: int, preferred_name: str | None = None) -> bool:
+    card = find_jbl_alsa_card(preferred_name)
     if not card:
         return False
     val = max(0, min(100, int(percent)))
-    return _run_amixer(card, ["sset", "Mic", f"{val}%"]) is not None
+    for ctl in ("Mic", "Capture"):
+        if _run_amixer(card, ["sset", ctl, f"{val}%"]) is not None:
+            return True
+    return False
 
 
-def set_mic_mute(muted: bool) -> bool:
-    card = find_jbl_alsa_card()
+def set_mic_mute(muted: bool, preferred_name: str | None = None) -> bool:
+    card = find_jbl_alsa_card(preferred_name)
     if not card:
         return False
-    return _run_amixer(card, ["sset", "Mic", "nocap" if muted else "cap"]) is not None
+    mode = "nocap" if muted else "cap"
+    for ctl in ("Mic", "Capture"):
+        if _run_amixer(card, ["sset", ctl, mode]) is not None:
+            return True
+    return False

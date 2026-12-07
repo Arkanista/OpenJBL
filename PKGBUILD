@@ -1,40 +1,40 @@
 # Maintainer: Arkanista <68946052+Arkanista@users.noreply.github.com>
-pkgname=jbl-tour-hub
+pkgname=openjbl
 pkgver=0.1.0
 pkgrel=1
-pkgdesc="Native Linux USB-HID battery monitor and ANC controller for JBL Tour Pro 3"
+pkgdesc="Native Linux USB-HID battery monitor and ANC controller for compatible JBL headphones and earbuds"
 arch=('any')
-url="https://github.com/Arkanista/jbl-tour-hub"
+url="https://github.com/Arkanista/openjbl"
 license=('MIT')
 depends=('python' 'python-pyqt6' 'alsa-utils' 'libnotify')
-install=jbl-tour-hub.install
+install=openjbl.install
 
 package() {
     cd "$startdir"
 
-    install -d "$pkgdir/usr/lib/jbl-hub/jbl_hub/ui"
-    install -m 644 jbl_hub/*.py "$pkgdir/usr/lib/jbl-hub/jbl_hub/"
-    install -m 644 jbl_hub/ui/*.py "$pkgdir/usr/lib/jbl-hub/jbl_hub/ui/"
+    install -d "$pkgdir/usr/lib/openjbl/openjbl/ui"
+    install -m 644 openjbl/*.py "$pkgdir/usr/lib/openjbl/openjbl/"
+    install -m 644 openjbl/ui/*.py "$pkgdir/usr/lib/openjbl/openjbl/ui/"
 
     install -d "$pkgdir/usr/bin"
-    cat <<'EOF' > "$pkgdir/usr/bin/jbl-hub"
+    cat <<'EOF' > "$pkgdir/usr/bin/openjbl"
 #!/usr/bin/env sh
-exec env PYTHONPATH="/usr/lib/jbl-hub${PYTHONPATH:+:$PYTHONPATH}" python3 -m jbl_hub "$@"
+exec env PYTHONPATH="/usr/lib/openjbl${PYTHONPATH:+:$PYTHONPATH}" python3 -m openjbl "$@"
 EOF
-    chmod 755 "$pkgdir/usr/bin/jbl-hub"
+    chmod 755 "$pkgdir/usr/bin/openjbl"
 
-    cat <<'EOF' > "$pkgdir/usr/bin/jbl-hub-probe"
+    cat <<'EOF' > "$pkgdir/usr/bin/openjbl-probe"
 #!/usr/bin/env sh
-exec env PYTHONPATH="/usr/lib/jbl-hub${PYTHONPATH:+:$PYTHONPATH}" python3 -m jbl_hub.probe "$@"
+exec env PYTHONPATH="/usr/lib/openjbl${PYTHONPATH:+:$PYTHONPATH}" python3 -m openjbl.probe "$@"
 EOF
-    chmod 755 "$pkgdir/usr/bin/jbl-hub-probe"
+    chmod 755 "$pkgdir/usr/bin/openjbl-probe"
 
-    install -Dm 644 99-jbl-tour-pro-3.rules \
-        "$pkgdir/usr/lib/udev/rules.d/99-jbl-tour-pro-3.rules"
-    install -Dm 644 jbl-hub.desktop \
-        "$pkgdir/usr/share/applications/jbl-hub.desktop"
-    install -Dm 644 assets/jbl-hub.svg \
-        "$pkgdir/usr/share/icons/hicolor/scalable/apps/jbl-hub.svg"
+    install -Dm 644 99-openjbl.rules \
+        "$pkgdir/usr/lib/udev/rules.d/99-openjbl.rules"
+    install -Dm 644 openjbl.desktop \
+        "$pkgdir/usr/share/applications/openjbl.desktop"
+    install -Dm 644 assets/openjbl.svg \
+        "$pkgdir/usr/share/icons/hicolor/scalable/apps/openjbl.svg"
     install -Dm 644 LICENSE \
         "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
     install -Dm 644 README.md \

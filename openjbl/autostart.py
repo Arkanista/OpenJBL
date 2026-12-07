@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 
-AUTOSTART_FILENAME = "jbl-hub.desktop"
+AUTOSTART_FILENAME = "openjbl.desktop"
 
 
 def autostart_file(autostart_dir: Path | None = None) -> Path:
@@ -18,21 +18,21 @@ def autostart_file(autostart_dir: Path | None = None) -> Path:
 
 
 def resolve_exec_command() -> str:
-    installed_bin = shutil.which("jbl-hub")
+    installed_bin = shutil.which("openjbl")
     if installed_bin:
-        return "jbl-hub --minimized"
-    repo_entry = Path(__file__).resolve().parent.parent / "jbl-hub.py"
+        return "openjbl --minimized"
+    repo_entry = Path(__file__).resolve().parent.parent / "openjbl.py"
     return f"python3 {repo_entry} --minimized"
 
 
 def resolve_icon_value() -> str:
     for system_icon in (
-        "/usr/share/icons/hicolor/scalable/apps/jbl-hub.svg",
-        "/usr/local/share/icons/hicolor/scalable/apps/jbl-hub.svg",
+        "/usr/share/icons/hicolor/scalable/apps/openjbl.svg",
+        "/usr/local/share/icons/hicolor/scalable/apps/openjbl.svg",
     ):
         if os.path.exists(system_icon):
-            return "jbl-hub"
-    local_icon = Path(__file__).resolve().parent.parent / "assets" / "jbl-hub.svg"
+            return "openjbl"
+    local_icon = Path(__file__).resolve().parent.parent / "assets" / "openjbl.svg"
     if local_icon.exists():
         return str(local_icon)
     return "audio-headphones"
@@ -44,9 +44,9 @@ def build_autostart_entry(exec_cmd: str | None = None, icon: str | None = None) 
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=JBL Tour Hub\n"
+        "Name=OpenJBL\n"
         "GenericName=JBL Headphones Controller\n"
-        "Comment=USB-HID battery monitor and ANC controller for JBL Tour Pro 3\n"
+        "Comment=USB-HID battery monitor and ANC controller for compatible JBL devices\n"
         f"Exec={cmd}\n"
         f"Icon={ico}\n"
         "Terminal=false\n"

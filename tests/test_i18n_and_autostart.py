@@ -9,13 +9,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from jbl_hub.autostart import (
+from openjbl.autostart import (
     autostart_file,
     is_autostart_enabled,
     set_autostart_enabled,
 )
-from jbl_hub.i18n import TRANSLATIONS, tr
-from jbl_hub.race_protocol import AncMode
+from openjbl.i18n import TRANSLATIONS, tr
+from openjbl.race_protocol import AncMode
 
 
 class I18nTests(unittest.TestCase):
@@ -24,11 +24,12 @@ class I18nTests(unittest.TestCase):
         pl_keys = set(TRANSLATIONS["pl"].keys())
         self.assertEqual(en_keys, pl_keys)
 
-    def test_anc_mode_translations(self) -> None:
+    def test_anc_mode_and_case_translations(self) -> None:
         self.assertEqual(AncMode.OFF.label_for("en"), "Off")
         self.assertEqual(AncMode.OFF.label_for("pl"), "Wyłączone")
         self.assertEqual(tr("en", "chk_autostart"), "Start on login")
         self.assertEqual(tr("pl", "chk_autostart"), "Uruchamiaj po zalogowaniu")
+        self.assertEqual(tr("pl", "batt_case"), "Etui do ładowania")
 
 
 class AutostartTests(unittest.TestCase):
@@ -42,8 +43,10 @@ class AutostartTests(unittest.TestCase):
             self.assertTrue(is_autostart_enabled(d))
 
             desktop_path = autostart_file(d)
+            self.assertEqual(desktop_path.name, "openjbl.desktop")
             content = desktop_path.read_text(encoding="utf-8")
             self.assertIn("[Desktop Entry]", content)
+            self.assertIn("Name=OpenJBL", content)
             self.assertIn("--minimized", content)
             self.assertIn("X-GNOME-Autostart-enabled=true", content)
 

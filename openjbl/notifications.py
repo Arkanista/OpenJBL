@@ -1,4 +1,4 @@
-"""DE-agnostic Freedesktop battery notifications for JBL Tour Pro 3 earbuds."""
+"""DE-agnostic Freedesktop battery notifications for compatible JBL earbuds."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ import shutil
 import subprocess
 from typing import Callable
 
+from . import APP_NAME
 from .i18n import DEFAULT_LANGUAGE, tr
 from .race_protocol import BatteryState
 
@@ -18,12 +19,12 @@ HYSTERESIS_PCT = 3
 
 def _resolve_icon_path() -> str:
     candidates = (
-        "/usr/share/icons/hicolor/scalable/apps/jbl-hub.svg",
-        "/usr/local/share/icons/hicolor/scalable/apps/jbl-hub.svg",
+        "/usr/share/icons/hicolor/scalable/apps/openjbl.svg",
+        "/usr/local/share/icons/hicolor/scalable/apps/openjbl.svg",
         os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "assets",
-            "jbl-hub.svg",
+            "openjbl.svg",
         ),
     )
     for candidate in candidates:
@@ -52,12 +53,18 @@ class _EarbudTrack:
     notified: set[int] = field(default_factory=set)
 
 
-def _format_alert(side: str, threshold: int, level: int, language: str = DEFAULT_LANGUAGE) -> BatteryAlert:
+def _format_alert(
+    side: str,
+    threshold: int,
+    level: int,
+    language: str = DEFAULT_LANGUAGE,
+    device_name: str = APP_NAME,
+) -> BatteryAlert:
     side_label = tr(language, "side_left" if side == "left" else "side_right")
     timeout_ms = 12000 if threshold <= 20 else 7000
     key_prefix = f"notif_{threshold}"
-    title = tr(language, f"{key_prefix}_title", side=side_label, level=level)
-    body = tr(language, f"{key_prefix}_body", side=side_label, level=level)
+    title = tr(language, f"{key_prefix}_title", device=device_name, side=side_label, level=level)
+    body = tr(language, f"{key_prefix}_body", device=device_name, side=side_label, level=level)
 
     return BatteryAlert(
         side=side,
@@ -74,8 +81,9 @@ def _format_alert(side: str, threshold: int, level: int, language: str = DEFAULT
 class BatteryAlertTracker:
     """Tracks battery thresholds independently for Left and Right earbuds."""
 
-    def __init__(self, language: str = DEFAULT_LANGUAGE) -> None:
+    def __init__(self, language: str = DEFAULT_LANGUAGE, device_name: str = APP_NAME) -> None:
         self.language = language
+        self.device_name = device_name
         self._tracks: dict[str, _EarbudTrack] = {
             "left": _EarbudTrack(),
             "right": _EarbudTrack(),
@@ -100,7 +108,6 @@ class BatteryAlertTracker:
 
         track = self._tracks[side]
 
-        # Hysteresis re-arming so minor +/-1-2% jitter never spams
         if level <= 96:
             track.notified.discard(100)
         for t in DOWNWARD_THRESHOLDS:
@@ -115,16 +122,16 @@ class BatteryAlertTracker:
             alert: BatteryAlert | None = None
             if level == 100:
                 track.notified.add(100)
-                alert = _format_alert(side, 100, level, self.language)
+                alert = _format_alert(side, 100, level, self.language, self.device_name)
             elif level <= 10:
                 track.notified.add(10)
-                alert = _format_alert(side, 10, level, self.language)
+                alert = _format_alert(side, 10, level, self.language, self.device_name)
             elif level <= 20:
                 track.notified.add(20)
-                alert = _format_alert(side, 20, level, self.language)
+                alert = _format_alert(side, 20, level, self.language, self.device_name)
             elif level in (75, 50, 25):
                 track.notified.add(level)
-                alert = _format_alert(side, level, level, self.language)
+                alert = _format_alert(side, level, level, self.language, self.device_name)
 
             track.last_level = level
             return alert
@@ -134,7 +141,7 @@ class BatteryAlertTracker:
 
         if level == 100 and 100 not in track.notified:
             track.notified.add(100)
-            return _format_alert(side, 100, level, self.language)
+            return _format_alert(side, 100, level, self.language, self.device_name)
 
         crossed = [
             t
@@ -143,7 +150,7 @@ class BatteryAlertTracker:
         ]
         if crossed:
             track.notified.update(crossed)
-            return _format_alert(side, min(crossed), level, self.language)
+            return _format_alert(side, min(crossed), level, self.language, self.device_name)
 
         return None
 
@@ -169,12 +176,12 @@ def send_desktop_notification(
             proc = subprocess.run(
                 [
                     notify_send_bin,
-                    "--app-name=JBL Tour Hub",
+                    f"--app-name={APP_NAME}",
                     f"--icon={icon}",
                     f"--urgency={urgency}",
                     f"--expire-time={timeout_ms}",
                     "--category=device",
-                    "--hint=string:desktop-entry:jbl-hub",
+                    "--hint=string:desktop-entry:openjbl",
                     "--",
                     title,
                     body,
@@ -191,7 +198,7 @@ def send_desktop_notification(
     gdbus_bin = shutil.which("gdbus")
     if gdbus_bin:
         urg_byte = _urgency_to_byte(urgency)
-        hints = f"{{'urgency': <byte {urg_byte}>, 'category': <'device'>, 'desktop-entry': <'jbl-hub'>}}"
+        hints = f"{{'urgency': <byte {urg_byte}>, 'category': <'device'>, 'desktop-entry': <'openjbl'>}}"
         try:
             proc = subprocess.run(
                 [
@@ -204,7 +211,7 @@ def send_desktop_notification(
                     "/org/freedesktop/Notifications",
                     "--method",
                     "org.freedesktop.Notifications.Notify",
-                    "JBL Tour Hub",
+                    APP_NAME,
                     "0",
                     icon,
                     title,
@@ -239,11 +246,12 @@ class BatteryNotifier:
         self,
         enabled: bool = True,
         language: str = DEFAULT_LANGUAGE,
+        device_name: str = APP_NAME,
         log_cb: Callable[[str], None] | None = None,
         tray_fallback: Callable[[str, str, int], None] | None = None,
     ) -> None:
         self.enabled = enabled
-        self._tracker = BatteryAlertTracker(language=language)
+        self._tracker = BatteryAlertTracker(language=language, device_name=device_name)
         self._log_cb = log_cb
         self._tray_fallback = tray_fallback
 
@@ -255,6 +263,14 @@ class BatteryNotifier:
     def language(self, value: str) -> None:
         self._tracker.language = value
 
+    @property
+    def device_name(self) -> str:
+        return self._tracker.device_name
+
+    @device_name.setter
+    def device_name(self, value: str) -> None:
+        self._tracker.device_name = value or APP_NAME
+
     def _log(self, msg: str) -> None:
         if self._log_cb is not None:
             self._log_cb(msg)
@@ -262,7 +278,13 @@ class BatteryNotifier:
     def reset(self) -> None:
         self._tracker.reset()
 
-    def process_battery(self, battery: BatteryState) -> list[BatteryAlert]:
+    def process_battery(
+        self,
+        battery: BatteryState,
+        device_name: str | None = None,
+    ) -> list[BatteryAlert]:
+        if device_name:
+            self._tracker.device_name = device_name
         alerts = self._tracker.update(battery.left, battery.right)
         if not self.enabled:
             return []

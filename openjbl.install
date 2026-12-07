@@ -1,7 +1,7 @@
 post_install() {
     udevadm control --reload-rules >/dev/null 2>&1 || true
     udevadm trigger --subsystem-match=hidraw >/dev/null 2>&1 || true
-    echo "==> JBL Tour Hub installed. Launch 'jbl-hub' or run 'jbl-hub-probe' to test USB-HID."
+    echo "==> OpenJBL installed. Launch 'openjbl' or run 'openjbl-probe --list' to inspect compatible JBL USB devices."
 }
 
 post_upgrade() {

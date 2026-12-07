@@ -1,17 +1,20 @@
-"""USB HID (/dev/hidraw*) transport using HIDIOCGINPUT for JBL Tour Pro 3."""
+"""USB HID (/dev/hidraw*) discovery and HIDIOCGINPUT transport for compatible JBL devices."""
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from enum import Enum
 import errno
 import fcntl
 import glob
 import os
+import re
 import time
 from typing import Callable
 
-from . import PID, VID
+from . import KNOWN_USB_MODELS, VID
 from .race_protocol import (
+    CMD_ANC_SET,
     CMD_CASE_BATTERY,
     CMD_EARBUD_BATTERY,
     CMD_FIRMWARE_VER,
@@ -37,8 +40,25 @@ REPORT_IN_SHORT = 0x07
 
 REPORT_SIZE_SHORT = 62  # 1-byte Report ID (0x06/0x07) + 61 bytes payload
 
-TARGET_LOCAL = 0x00   # AB1571D_ULL2_DONGLE inside the Smart Charging Case
-TARGET_REMOTE = 0x80  # AB1585_Earbuds relayed over wireless link
+TARGET_LOCAL = 0x00   # Local USB dongle / wired headset Airoha chip
+TARGET_REMOTE = 0x80  # Relayed earbuds over wireless link
+
+_HID_ID_RE = re.compile(r"^0003:([0-9A-Fa-f]{8}):([0-9A-Fa-f]{8})$")
+_VENDOR_PREFIX_RE = re.compile(
+    r"^(?:Harman\s+International(?:,?\s*Inc\.?)?|HARMAN)\s+",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class UsbHidDevice:
+    """Discovered Harman/JBL USB-HID interface."""
+
+    path: str
+    vid: int
+    pid: int
+    name: str
+    has_airoha_race: bool
 
 
 def _iowr(typ: str, nr: int, size: int) -> int:
@@ -55,13 +75,14 @@ class HidError(Exception):
 class HidPermissionError(HidError):
     """Raised when /dev/hidraw* cannot be opened due to missing udev permissions."""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, device: UsbHidDevice | None = None) -> None:
         self.path = path
+        self.device = device
         super().__init__(f"Permission denied for {path} (udev rule required)")
 
 
 class HidNotFoundError(HidError):
-    """Raised when the JBL Tour Pro 3 USB HID interface is not attached."""
+    """Raised when no compatible JBL USB HID device is attached."""
 
 
 class HidFraming(Enum):
@@ -71,21 +92,89 @@ class HidFraming(Enum):
     AIROHA_LOCAL_06 = "airoha_local_06"    # [0x06, len(race), 0x00, ...race]
 
 
-def find_jbl_hidraw(vid: int = VID, pid: int = PID) -> str | None:
-    """Locate the /dev/hidrawN node matching JBL Tour Pro 3 (0ecb:20fd)."""
-    target_suffix = f"0003:{vid:08X}:{pid:08X}".upper()
-    for sys_path in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+def has_airoha_race_descriptor(desc: bytes) -> bool:
+    """Return True if HID report descriptor exposes Airoha RACE (0xFF13 + 0x06/0x07)."""
+    return b"\x06\x13\xff" in desc and b"\x85\x06" in desc and b"\x85\x07" in desc
+
+
+def clean_device_name(raw_name: str | None, pid: int, vid: int = VID) -> str:
+    cleaned = _VENDOR_PREFIX_RE.sub("", (raw_name or "").strip()).strip()
+    if cleaned:
+        return cleaned
+    if pid in KNOWN_USB_MODELS:
+        return KNOWN_USB_MODELS[pid]
+    return f"JBL USB ({vid:04x}:{pid:04x})"
+
+
+def discover_jbl_hid_devices(
+    vid: int = VID,
+    pid: int | None = None,
+    sysfs_root: str = "/sys/class/hidraw",
+    include_incompatible: bool = False,
+) -> list[UsbHidDevice]:
+    """Scan sysfs hidraw nodes for compatible Harman/JBL Airoha RACE USB devices."""
+    devices: list[UsbHidDevice] = []
+    for sys_path in sorted(glob.glob(os.path.join(sysfs_root, "hidraw*"))):
         uevent_path = os.path.join(sys_path, "device", "uevent")
         try:
             with open(uevent_path, "r", encoding="utf-8", errors="ignore") as f:
                 content = f.read()
         except OSError:
             continue
+
+        dev_vid: int | None = None
+        dev_pid: int | None = None
+        raw_name = ""
         for line in content.splitlines():
-            if line.startswith("HID_ID=") and line.split("=", 1)[1].strip().upper() == target_suffix:
-                node = os.path.basename(sys_path)
-                return f"/dev/{node}"
-    return None
+            if line.startswith("HID_ID="):
+                m = _HID_ID_RE.match(line.split("=", 1)[1].strip())
+                if m:
+                    dev_vid = int(m.group(1), 16)
+                    dev_pid = int(m.group(2), 16)
+            elif line.startswith("HID_NAME="):
+                raw_name = line.split("=", 1)[1].strip()
+
+        if dev_vid != vid or dev_pid is None:
+            continue
+        if pid is not None and dev_pid != pid:
+            continue
+
+        desc_path = os.path.join(sys_path, "device", "report_descriptor")
+        has_race = dev_pid in KNOWN_USB_MODELS
+        try:
+            with open(desc_path, "rb") as f:
+                desc = f.read()
+            has_race = has_airoha_race_descriptor(desc)
+        except OSError:
+            pass
+
+        if not has_race and not include_incompatible:
+            continue
+
+        node = os.path.basename(sys_path)
+        devices.append(
+            UsbHidDevice(
+                path=f"/dev/{node}",
+                vid=dev_vid,
+                pid=dev_pid,
+                name=clean_device_name(raw_name, dev_pid, dev_vid),
+                has_airoha_race=has_race,
+            )
+        )
+
+    devices.sort(key=lambda d: (not d.has_airoha_race, d.path))
+    return devices
+
+
+def find_jbl_device(vid: int = VID, pid: int | None = None) -> UsbHidDevice | None:
+    devices = discover_jbl_hid_devices(vid=vid, pid=pid)
+    return devices[0] if devices else None
+
+
+def find_jbl_hidraw(vid: int = VID, pid: int | None = None) -> str | None:
+    """Locate the first /dev/hidrawN node for a compatible JBL USB device."""
+    dev = find_jbl_device(vid=vid, pid=pid)
+    return dev.path if dev else None
 
 
 def encode_hid_report(frame: RaceFrame, framing: HidFraming) -> bytes:
@@ -134,11 +223,18 @@ LogCallback = Callable[[str], None]
 
 
 class JblHidTransport:
-    """Low-level /dev/hidraw wrapper using HIDIOCGINPUT(0x07) for JBL Tour Pro 3."""
+    """Low-level /dev/hidraw wrapper using HIDIOCGINPUT(0x07) for compatible JBL USB devices."""
 
-    def __init__(self, path: str | None = None, log_cb: LogCallback | None = None) -> None:
+    def __init__(
+        self,
+        path: str | None = None,
+        pid: int | None = None,
+        log_cb: LogCallback | None = None,
+    ) -> None:
         self._fixed_path = path
+        self._target_pid = pid
         self.path: str | None = path
+        self.device: UsbHidDevice | None = None
         self._fd: int | None = None
         self._log_cb = log_cb
         self.framing: HidFraming | None = None
@@ -169,23 +265,35 @@ class JblHidTransport:
         if self._fd is not None:
             self.close()
 
-        path = self._fixed_path if (self._fixed_path and os.path.exists(self._fixed_path)) else find_jbl_hidraw()
+        dev: UsbHidDevice | None = None
+        if self._fixed_path and os.path.exists(self._fixed_path):
+            for candidate in discover_jbl_hid_devices(pid=self._target_pid, include_incompatible=True):
+                if candidate.path == self._fixed_path:
+                    dev = candidate
+                    break
+            path = self._fixed_path
+        else:
+            dev = find_jbl_device(pid=self._target_pid)
+            path = dev.path if dev else None
+
         if not path:
-            raise HidNotFoundError("JBL Tour Pro 3 charging case (0ecb:20fd) not found")
+            raise HidNotFoundError("No compatible JBL USB device (VID 0ecb) found")
         self.path = path
+        self.device = dev
 
         try:
             self._fd = os.open(path, os.O_RDWR)
         except OSError as exc:
             if exc.errno in (errno.EACCES, errno.EPERM):
-                raise HidPermissionError(path) from exc
+                raise HidPermissionError(path, device=dev) from exc
             if exc.errno == errno.ENOENT:
                 raise HidNotFoundError(f"Device {path} was disconnected") from exc
             raise HidError(f"Failed to open {path}: {exc}") from exc
 
         for p in self._parsers.values():
             p.clear()
-        self._log(f"Opened {path}")
+        label = dev.name if dev else path
+        self._log(f"Opened {path} ({label})")
         return path
 
     def close(self) -> None:
@@ -212,7 +320,7 @@ class JblHidTransport:
         try:
             fcntl.ioctl(self._fd, _iowr("H", 0x0A, size), buf)
         except OSError as exc:
-            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF):
+            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF, errno.EPIPE):
                 self.close()
                 raise HidNotFoundError(f"Lost USB connection to {self.path}") from exc
             raise HidError(f"HIDIOCGINPUT ioctl failed: {exc}") from exc
@@ -243,7 +351,7 @@ class JblHidTransport:
         try:
             os.write(self._fd, report)
         except OSError as exc:
-            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO):
+            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EPIPE):
                 self.close()
                 raise HidNotFoundError(f"Lost USB connection to {self.path}") from exc
             raise HidError(f"HID write failed ({framing.value}): {exc}") from exc
@@ -269,7 +377,6 @@ class JblHidTransport:
 
         while True:
             got_chunk = False
-            # Pull all immediately available chunks in the device FIFO
             for _ in range(12):
                 target, chunk = self.get_input_chunk()
                 if not chunk:
@@ -291,7 +398,6 @@ class JblHidTransport:
 
             now = time.monotonic()
             if satisfied:
-                # Short 40ms grace window for any trailing chunk, then return
                 deadline = min(deadline, now + 0.04)
                 satisfied = False
             if now >= deadline:
@@ -318,7 +424,7 @@ class JblHidTransport:
         )
 
     def detect_framing(self) -> HidFraming | None:
-        """Probe remote earbuds (0x80) first, falling back to local case dongle (0x00)."""
+        """Probe remote earbuds/headset (0x80) first, falling back to local USB chip (0x00)."""
         if self._fd is None:
             self.open()
 
@@ -331,12 +437,11 @@ class JblHidTransport:
                 self._log(f"Detected HID framing: {self.framing.value}")
                 return self.framing
 
-        # Earbuds may be asleep/out of range; check if local case dongle responds on 0x00
         for cmd in (cmd_get_chip_name(32), cmd_get_firmware()):
             frames = self.exchange(cmd, HidFraming.AIROHA_LOCAL_06, timeout_ms=300)
             if any(f.is_reply for f in frames):
                 self.framing = HidFraming.AIROHA_LOCAL_06
-                self._log(f"Detected local case only (earbuds asleep/disconnected): {self.framing.value}")
+                self._log(f"Detected local HID framing: {self.framing.value}")
                 return self.framing
 
         return None
@@ -372,6 +477,9 @@ class JblDeviceController:
             path = self.transport.open()
             self.state.hidraw_path = path
             self.state.connected = True
+            if self.transport.device is not None:
+                self.state.device_name = self.transport.device.name
+                self.state.usb_pid = self.transport.device.pid
 
             drained = self.transport.drain()
             self._apply_drained(drained)
@@ -380,24 +488,29 @@ class JblDeviceController:
             if framing is None:
                 self.state.framing_mode = None
                 self.state.raw_error = (
-                    "Connected to USB-HID, but charging case did not reply to RACE probe."
+                    "Connected to USB-HID, but device did not reply to RACE probe."
                 )
                 return self.state
 
             self.state.framing_mode = framing.value
-            if framing == HidFraming.AIROHA_LOCAL_06:
-                self.state.raw_error = "Case connected, earbuds are asleep or out of range."
-                return self.state
-
             self._initial_sync()
+
+            if framing == HidFraming.AIROHA_LOCAL_06 and self.state.chip_name and "DONGLE" in self.state.chip_name.upper():
+                self.state.raw_error = "Case/dongle connected, earbuds are asleep or out of range."
         except HidPermissionError as exc:
             self.state.connected = False
             self.state.permission_denied = True
             self.state.hidraw_path = exc.path
+            if exc.device is not None:
+                self.state.device_name = exc.device.name
+                self.state.usb_pid = exc.device.pid
             self.state.raw_error = str(exc)
         except HidNotFoundError as exc:
             self.state.connected = False
-            self.state.hidraw_path = find_jbl_hidraw()
+            dev = find_jbl_device()
+            self.state.hidraw_path = dev.path if dev else None
+            self.state.device_name = dev.name if dev else None
+            self.state.usb_pid = dev.pid if dev else None
             self.state.framing_mode = None
             self.transport.framing = None
             self.state.raw_error = str(exc)
@@ -422,6 +535,15 @@ class JblDeviceController:
                     self._log(f"State updated: {', '.join(updates)}")
 
     def _initial_sync(self) -> None:
+        if self.transport.framing == HidFraming.AIROHA_LOCAL_06:
+            self._run_commands([
+                cmd_get_chip_name(),
+                cmd_get_firmware(),
+                cmd_get_battery(partner=False),
+                cmd_get_anc(),
+            ])
+            return
+
         self._run_commands([
             cmd_enable_push(),
             cmd_get_chip_name(),
@@ -434,18 +556,24 @@ class JblDeviceController:
         ])
 
     def refresh(self) -> DeviceState:
-        if not self.transport.is_open or self.transport.framing != HidFraming.AIROHA_REMOTE_06:
+        if not self.transport.is_open or self.transport.framing is None:
             return self.connect()
         try:
             self._apply_drained(self.transport.drain())
-            self._run_commands([
-                cmd_get_agent_role(),
-                cmd_get_battery(partner=False),
-                cmd_get_battery(partner=True),
-                cmd_get_case_battery(),
-                cmd_get_anc(),
-            ])
-            self.state.raw_error = None
+            if self.transport.framing == HidFraming.AIROHA_LOCAL_06:
+                self._run_commands([
+                    cmd_get_battery(partner=False),
+                    cmd_get_anc(),
+                ])
+            else:
+                self._run_commands([
+                    cmd_get_agent_role(),
+                    cmd_get_battery(partner=False),
+                    cmd_get_battery(partner=True),
+                    cmd_get_case_battery(),
+                    cmd_get_anc(),
+                ])
+                self.state.raw_error = None
         except HidError as exc:
             self.state.raw_error = str(exc)
             if isinstance(exc, HidNotFoundError):
@@ -459,8 +587,11 @@ class JblDeviceController:
         if not self.transport.is_open:
             return False
         changed = False
+        target_filter = (
+            TARGET_LOCAL if self.transport.framing == HidFraming.AIROHA_LOCAL_06 else TARGET_REMOTE
+        )
         try:
-            frames = self.transport.read_frames(timeout_ms=timeout_ms, target_filter=TARGET_REMOTE)
+            frames = self.transport.read_frames(timeout_ms=timeout_ms, target_filter=target_filter)
             if frames and apply_frames(self.state, frames):
                 changed = True
         except HidNotFoundError as exc:
@@ -474,16 +605,38 @@ class JblDeviceController:
         return changed
 
     def set_anc(self, mode: AncMode) -> DeviceState:
-        if not self.transport.is_open or self.transport.framing != HidFraming.AIROHA_REMOTE_06:
+        if not self.transport.is_open or self.transport.framing is None:
             self.connect()
-        if self.transport.framing != HidFraming.AIROHA_REMOTE_06:
+        if self.transport.framing is None:
             return self.state
         try:
-            self.transport.exchange(cmd_set_anc(mode), self.transport.framing, timeout_ms=320)
-            time.sleep(0.12)
-            frames = self.transport.exchange(cmd_get_anc(), self.transport.framing, timeout_ms=420)
-            if frames:
-                apply_frames(self.state, frames)
+            cmd = cmd_set_anc(mode, self.state.chip_family)
+            ack_frames = self.transport.exchange(cmd, self.transport.framing, timeout_ms=350)
+            if ack_frames:
+                apply_frames(self.state, ack_frames)
+
+            ack_ok = any(
+                f.cmd_id == CMD_ANC_SET and f.payload and f.payload[0] == 0
+                for f in ack_frames
+            )
+            if ack_ok:
+                self.state.anc_mode = mode
+
+            # AB1585 DSP takes ~300-600ms to commit the new ANC filter; avoid reading stale mode.
+            time.sleep(0.35)
+            self._apply_drained(self.transport.drain())
+            if self.state.anc_mode != mode or not ack_ok:
+                frames = self.transport.exchange(cmd_get_anc(), self.transport.framing, timeout_ms=420)
+                if frames:
+                    apply_frames(self.state, frames)
+                if ack_ok and self.state.anc_mode != mode:
+                    time.sleep(0.35)
+                    frames = self.transport.exchange(cmd_get_anc(), self.transport.framing, timeout_ms=420)
+                    if frames:
+                        apply_frames(self.state, frames)
+                    if self.state.anc_mode != mode:
+                        self.state.anc_mode = mode
+
             if self.state.anc_mode == AncMode.UNKNOWN:
                 self.state.anc_mode = mode
             self.state.raw_error = None

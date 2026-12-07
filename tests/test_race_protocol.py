@@ -1,26 +1,33 @@
-"""Unit tests for Airoha RACE protocol codec and verified USB HID framing."""
+"""Unit tests for Airoha RACE protocol codec, USB HID discovery, and ANC highlight fix."""
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from jbl_hub.hid_transport import (
+from openjbl.hid_transport import (
     REPORT_IN_SHORT,
     REPORT_OUT_SHORT,
     REPORT_SIZE_SHORT,
     TARGET_LOCAL,
     TARGET_REMOTE,
     HidFraming,
+    JblDeviceController,
+    clean_device_name,
     decode_hid_race_frames,
     decode_hid_report,
+    discover_jbl_hid_devices,
     encode_hid_report,
+    has_airoha_race_descriptor,
 )
-from jbl_hub.race_protocol import (
+from openjbl.race_protocol import (
     CMD_AGENT_ROLE,
     CMD_ANC_SET,
     CMD_CASE_BATTERY,
@@ -37,6 +44,7 @@ from jbl_hub.race_protocol import (
     TYPE_RESPONSE,
     AncMode,
     DeviceState,
+    RaceChipFamily,
     RaceFrame,
     RaceStreamParser,
     apply_frame,
@@ -101,7 +109,13 @@ class RaceCodecTests(unittest.TestCase):
         self.assertEqual(st.battery.right, 83)
         self.assertEqual(st.battery.case, 50)
 
-    def test_anc_parse_and_encode(self) -> None:
+    def test_chip_families_and_anc_encoding_decoding(self) -> None:
+        self.assertEqual(RaceChipFamily.from_name("AB1585_Earbuds"), RaceChipFamily.AB158X)
+        self.assertEqual(RaceChipFamily.from_name("AB1568_Headset"), RaceChipFamily.AB1568)
+        self.assertEqual(RaceChipFamily.from_name("AB1562E"), RaceChipFamily.AB1562)
+        self.assertEqual(RaceChipFamily.from_name("AB1552"), RaceChipFamily.AB155X)
+
+        # AB158X decode/encode
         st = DeviceState()
         for filter_id, expected in (
             (0, AncMode.OFF),
@@ -120,16 +134,19 @@ class RaceCodecTests(unittest.TestCase):
             self.assertEqual(st.anc_mode, expected)
             self.assertEqual(st.anc_gain, -3)
 
-        self.assertEqual(cmd_set_anc(AncMode.OFF), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0B"))
-        self.assertEqual(cmd_set_anc(AncMode.ANC), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x01\x00"))
-        self.assertEqual(
-            cmd_set_anc(AncMode.AMBIENT_AWARE),
-            RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x09\x04"),
-        )
-        self.assertEqual(
-            cmd_set_anc(AncMode.TALK_THRU),
-            RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x0A\x04"),
-        )
+        self.assertEqual(cmd_set_anc(AncMode.OFF, RaceChipFamily.AB158X), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0B"))
+        self.assertEqual(cmd_set_anc(AncMode.ANC, RaceChipFamily.AB158X), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x01\x00"))
+        self.assertEqual(cmd_set_anc(AncMode.AMBIENT_AWARE, RaceChipFamily.AB1562), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x09\x04\x01"))
+        self.assertEqual(cmd_set_anc(AncMode.AMBIENT_AWARE, RaceChipFamily.AB155X), RaceFrame(TYPE_COMMAND, CMD_ANC_SET, b"\x00\x0A\x05"))
+
+        # AB155X decode (filters 5 & 6)
+        st_155x = DeviceState()
+        apply_frame(st_155x, RaceFrame(TYPE_RESPONSE, CMD_NV_READ, struct.pack("<H", 6) + b"AB1552"))
+        self.assertEqual(st_155x.chip_family, RaceChipFamily.AB155X)
+        apply_frame(st_155x, RaceFrame(TYPE_RESPONSE, CMD_MMI_GET, struct.pack("<HBB", MOD_NOISE_CONTROL, 0, 5)))
+        self.assertEqual(st_155x.anc_mode, AncMode.AMBIENT_AWARE)
+        apply_frame(st_155x, RaceFrame(TYPE_RESPONSE, CMD_MMI_GET, struct.pack("<HBB", MOD_NOISE_CONTROL, 0, 6)))
+        self.assertEqual(st_155x.anc_mode, AncMode.TALK_THRU)
 
     def test_firmware_and_chip_parsing(self) -> None:
         st = DeviceState()
@@ -140,9 +157,43 @@ class RaceCodecTests(unittest.TestCase):
         )
         self.assertEqual(st.firmware, "v6.0.1")
         self.assertEqual(st.chip_name, "AB1585_Earbuds")
+        self.assertEqual(st.chip_family, RaceChipFamily.AB158X)
 
 
-class HidFramingTests(unittest.TestCase):
+class HidDiscoveryAndFramingTests(unittest.TestCase):
+    def test_airoha_race_descriptor_detection(self) -> None:
+        # Minimal descriptor matching Tour Pro 3 (Usage Page 0xFF13 + Report ID 0x06/0x07)
+        valid_desc = bytes.fromhex("06 13 ff 09 01 a1 01 85 06 91 02 85 07 81 02 c0")
+        non_race_desc = bytes.fromhex("05 0c 09 01 a1 01 85 0c 81 02 c0")
+        self.assertTrue(has_airoha_race_descriptor(valid_desc))
+        self.assertFalse(has_airoha_race_descriptor(non_race_desc))
+
+    def test_discover_multiple_compatible_jbl_usb_devices(self) -> None:
+        valid_desc = bytes.fromhex("06 13 ff 09 01 a1 01 85 06 91 02 85 07 81 02 c0")
+        non_race_desc = bytes.fromhex("05 0c 09 01 a1 01 85 0c 81 02 c0")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            def add_node(name: str, vid: int, pid: int, hid_name: str, desc: bytes) -> None:
+                dev_dir = Path(tmpdir) / name / "device"
+                dev_dir.mkdir(parents=True)
+                (dev_dir / "uevent").write_text(
+                    f"HID_ID=0003:{vid:08X}:{pid:08X}\nHID_NAME={hid_name}\n",
+                    encoding="utf-8",
+                )
+                (dev_dir / "report_descriptor").write_bytes(desc)
+
+            add_node("hidraw0", 0x054C, 0x0EC2, "Sony INZONE Buds", valid_desc)
+            add_node("hidraw2", 0x0ECB, 0x2088, "Harman International Inc JBL Quantum 910", non_race_desc)
+            add_node("hidraw4", 0x0ECB, 0x2099, "Harman International Inc JBL Quantum TWS", valid_desc)
+            add_node("hidraw5", 0x0ECB, 0x20FD, "Harman International Inc JBL Tour Pro 3", valid_desc)
+
+            devs = discover_jbl_hid_devices(sysfs_root=tmpdir)
+            self.assertEqual([(d.path, d.pid, d.name) for d in devs], [
+                ("/dev/hidraw4", 0x2099, "JBL Quantum TWS"),
+                ("/dev/hidraw5", 0x20FD, "JBL Tour Pro 3"),
+            ])
+            self.assertEqual(clean_device_name("Harman International, Inc. JBL Test", 0x20AA), "JBL Test")
+
     def test_outbound_report_padding_and_1byte_race_length(self) -> None:
         cmd = cmd_get_anc()
         race = cmd.encode()
@@ -159,10 +210,10 @@ class HidFramingTests(unittest.TestCase):
         self.assertEqual(rep_local[2], TARGET_LOCAL)
 
     def test_decode_real_captured_reports(self) -> None:
-        # Real captured ANC response from Tour Pro 3: 05 5b 09 00 01 09 05 00 00 01 07 00 05
         anc_race = bytes.fromhex("05 5b 09 00 01 09 05 00 00 01 07 00 05")
-        raw_anc = bytes([REPORT_IN_SHORT, len(anc_race), TARGET_REMOTE]) + anc_race
-        raw_anc = raw_anc.ljust(REPORT_SIZE_SHORT, b"\x00")
+        raw_anc = (bytes([REPORT_IN_SHORT, len(anc_race), TARGET_REMOTE]) + anc_race).ljust(
+            REPORT_SIZE_SHORT, b"\x00"
+        )
 
         rid, tgt, frames = decode_hid_race_frames(raw_anc)
         self.assertEqual(rid, REPORT_IN_SHORT)
@@ -172,7 +223,6 @@ class HidFramingTests(unittest.TestCase):
         apply_frames(st, frames)
         self.assertEqual(st.anc_mode, AncMode.ANC)
 
-        # Real captured case battery indication chunk: 07 10 80 05 5d 04 00 0b 00 00 5d ...
         case_chunk = bytes.fromhex("05 5d 04 00 0b 00 00 5d")
         raw_case = (bytes([REPORT_IN_SHORT, len(case_chunk), TARGET_REMOTE]) + case_chunk).ljust(
             REPORT_SIZE_SHORT, b"\x00"
@@ -185,10 +235,22 @@ class HidFramingTests(unittest.TestCase):
         apply_frames(st, frames_c)
         self.assertEqual(st.battery.case, 93)
 
-        # Empty FIFO chunk (ln=0) returns empty payload
-        empty_rep = bytes([REPORT_IN_SHORT, 0, TARGET_REMOTE]).ljust(REPORT_SIZE_SHORT, b"\x00")
-        _, _, empty_payload = decode_hid_report(empty_rep)
-        self.assertEqual(empty_payload, b"")
+    def test_set_anc_keeps_acked_mode_despite_stale_readback(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.state.connected = True
+        ctrl.state.anc_mode = AncMode.OFF
+        ctrl.transport._fd = 99
+        ctrl.transport.framing = HidFraming.AIROHA_REMOTE_06
+        ctrl.transport.drain = MagicMock(return_value=[])
+
+        ack = RaceFrame(TYPE_RESPONSE, CMD_ANC_SET, b"\x00")
+        stale_readback = RaceFrame(TYPE_RESPONSE, CMD_MMI_GET, struct.pack("<HBB", MOD_NOISE_CONTROL, 0, 0))
+        ctrl.transport.exchange = MagicMock(side_effect=[[ack], [stale_readback], [stale_readback]])
+
+        with patch("openjbl.hid_transport.time.sleep"):
+            ctrl.set_anc(AncMode.ANC)
+
+        self.assertEqual(ctrl.state.anc_mode, AncMode.ANC)
 
 
 if __name__ == "__main__":

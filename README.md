@@ -1,18 +1,25 @@
-# JBL Tour Hub
+# OpenJBL
 
-Native Linux USB-HID desktop controller for **JBL Tour Pro 3** (`0ecb:20fd`) connected via the **Smart Charging Case** USB-C audio transmitter — no Bluetooth pairing required.
+Native Linux USB-HID desktop controller for **compatible JBL headphones and earbuds** (including **JBL Tour Pro 3** connected via its USB-C Smart Charging Case audio transmitter and other Harman/JBL USB devices built on Airoha RACE over USB-HID) — no Bluetooth pairing required.
+
+## Compatibility
+
+**OpenJBL** automatically detects any Harman/JBL USB-HID interface (`VID 0x0ECB`) whose HID report descriptor exposes the **Airoha RACE** control collection (`Usage Page 0xFF13`, Report IDs `0x06`/`0x07`), dynamically reads the product name, detects the Airoha chip family (`AB158x`, `AB1568`, `AB1562`, `AB155x`), and matches the corresponding ALSA USB audio card.
+
+- **Verified hardware**: `JBL Tour Pro 3` (`0ecb:20fd`, `AB1571D_ULL2_DONGLE` → `AB1585_Earbuds` relay)
+- **Other compatible JBL USB models**: Other Harman/JBL Airoha-based USB dongles/headsets exposing `0xFF13` RACE (`openjbl-probe --list` lets you inspect any attached `0ecb:*` devices)
 
 ## Features
 
-- **Battery Monitoring (USB-HID)**: Independent live battery rings for **Left Earbud**, **Right Earbud**, and **Smart Charging Case** (`AB1571D_ULL2_DONGLE` → `AB1585_Earbuds` Airoha RACE relay).
+- **Battery Monitoring (USB-HID)**: Independent live battery rings for **Left Earbud**, **Right Earbud**, and **Charging Case** (*Etui do ładowania* in Polish).
 - **ANC Control**: Read and switch **ANC**, **Ambient Aware**, **TalkThru**, and **Off** directly from the GUI or system tray.
-- **DE-Agnostic Battery Notifications**: Independent alerts for Left and Right earbuds at **100%, 75%, 50%, 25%, 20%, and 10%** with 3% hysteresis and `critical` urgency (`notify-send` → `gdbus` `org.freedesktop.Notifications` → tray fallback), ensuring popups appear on KDE Plasma, GNOME, XFCE, Hyprland, Sway, i3, Cinnamon, MATE, and LXQt.
-- **USB Audio Mixer (ALSA)**: Output volume/mute and microphone gain/mute for the case USB sound card (`J3`).
+- **DE-Agnostic Battery Notifications**: Independent alerts for Left and Right earbuds at **100%, 75%, 50%, 25%, 20%, and 10%** with 3% hysteresis and `critical` urgency (`notify-send` → `gdbus` `org.freedesktop.Notifications` → tray fallback), working on KDE Plasma, GNOME, XFCE, Hyprland, Sway, i3, Cinnamon, MATE, and LXQt.
+- **USB Audio Mixer (ALSA)**: Output volume/mute and microphone gain/mute for the JBL USB sound card.
 - **System Tray & Autostart**:
   - **Close to tray** toggle (minimize to tray on window close or exit completely).
-  - **Start on login** toggle (standard XDG `~/.config/autostart/jbl-hub.desktop` launching `jbl-hub --minimized`).
+  - **Start on login** toggle (standard XDG `~/.config/autostart/openjbl.desktop` launching `openjbl --minimized`).
 - **Live Language Switcher**: Instant **EN / PL** switching without restarting the app.
-- **Diagnostics**: Built-in collapsible HID Console and standalone `jbl-hub-probe` CLI.
+- **Diagnostics**: Built-in collapsible HID Console and standalone `openjbl-probe` CLI.
 
 ---
 
@@ -26,7 +33,7 @@ Build and install the native pacman package in one command:
 makepkg -si
 ```
 
-This installs `jbl-hub`, `jbl-hub-probe`, the system `udev` rule (`/usr/lib/udev/rules.d/99-jbl-tour-pro-3.rules`), application icon, and desktop entry, and automatically reloads `udev`.
+This installs `openjbl`, `openjbl-probe`, the system `udev` rule (`/usr/lib/udev/rules.d/99-openjbl.rules`), application icon, and desktop entry, and automatically reloads `udev`.
 
 ### Other Linux Distributions (Universal Installer)
 
@@ -52,7 +59,7 @@ If you prefer not to use `makepkg` or `install.sh` (for example, on Debian, Ubun
 
 - **Debian / Ubuntu / Linux Mint**:
   ```bash
-  sudo apt update && sudo apt install python3 python3-pyqt6 alsa-utils libnotify-bin
+  sudo apt update && sudo apt install python3 python3-pyqt6 python3-pyqt6.qtsvg alsa-utils libnotify-bin
   ```
 - **Fedora**:
   ```bash
@@ -69,49 +76,51 @@ If you prefer not to use `makepkg` or `install.sh` (for example, on Debian, Ubun
 
 ### 2. Grant USB-HID Access (`udev` Rule)
 
-By default, Linux restricts `/dev/hidraw*` devices to `root`. Copy the included `udev` rule so your local user can read battery and ANC state:
+By default, Linux restricts `/dev/hidraw*` devices to `root`. Copy the included `udev` rule so your local user can communicate with compatible JBL USB devices (`VID 0ecb`):
 
 ```bash
-sudo cp 99-jbl-tour-pro-3.rules /etc/udev/rules.d/99-jbl-tour-pro-3.rules
+sudo cp 99-openjbl.rules /etc/udev/rules.d/99-openjbl.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=hidraw
 ```
 
-*(If your distribution uses a different group, make sure your user is logged in locally so `TAG+="uaccess"` applies, or unplug/replug the USB-C cable once.)*
+*(If needed on your distro, unplug and replug the USB-C cable once so `TAG+="uaccess"` applies.)*
 
 ### 3. Verify Hardware Connection
 
 ```bash
-python3 -m jbl_hub.probe
+python3 -m openjbl.probe --list
+python3 -m openjbl.probe
 ```
 
-You should see your Smart Charging Case (`AB1571D_ULL2_DONGLE`), earbuds (`AB1585_Earbuds`), battery percentages, and active ANC mode.
+You should see your detected JBL device, chip/firmware versions, battery percentages, and active ANC mode.
 
 ### 4. Run Directly from Source
 
 ```bash
-python3 jbl-hub.py
+python3 openjbl.py
 ```
 
 Optional: add a desktop menu entry for running from this directory:
 
 ```bash
 mkdir -p ~/.local/share/applications
-sed "s|Exec=jbl-hub|Exec=python3 $(pwd)/jbl-hub.py|; s|Icon=jbl-hub|Icon=$(pwd)/assets/jbl-hub.svg|" jbl-hub.desktop > ~/.local/share/applications/jbl-hub.desktop
+sed "s|Exec=openjbl|Exec=python3 $(pwd)/openjbl.py|; s|Icon=openjbl|Icon=$(pwd)/assets/openjbl.svg|" openjbl.desktop > ~/.local/share/applications/openjbl.desktop
 ```
 
 ---
 
 ## Usage
 
-- Launch GUI: `jbl-hub` (or `python3 jbl-hub.py`)
-- Start minimized in tray: `jbl-hub --minimized`
-- Preview UI without hardware: `jbl-hub --demo`
-- CLI probe / passive HID monitor / ANC switch:
+- Launch GUI: `openjbl` (or `python3 openjbl.py`)
+- Start minimized in tray: `openjbl --minimized`
+- Preview UI without hardware: `openjbl --demo`
+- CLI device discovery / probe / passive HID monitor / ANC switch:
   ```bash
-  jbl-hub-probe
-  jbl-hub-probe --listen 15
-  jbl-hub-probe --set-anc anc
+  openjbl-probe --list
+  openjbl-probe
+  openjbl-probe --listen 15
+  openjbl-probe --set-anc anc
   ```
 
 ## Running Tests

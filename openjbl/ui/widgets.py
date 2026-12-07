@@ -203,6 +203,8 @@ class AncModeCard(QPushButton):
         self.mode = mode
         self._lang = DEFAULT_LANGUAGE
         self.setObjectName("AncModeCard")
+        self.setAutoDefault(False)
+        self.setDefault(False)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setMinimumHeight(74)
         self.setProperty("active", "false")

@@ -42,12 +42,38 @@ MOD_CASE_BATTERY = 0x0067
 NV_CHIP_NAME = 0x1002
 NV_MODEL_NAME = 0x1003
 
-# ANC filter numbers (AB158x)
+# ANC filter numbers
 FILTER_OFF = 0
 FILTER_ANC = 1
 FILTER_ANC_ALT = 2
+FILTER_AMBIENT_AWARE_155X = 5
+FILTER_TALK_THRU_155X = 6
 FILTER_AMBIENT_AWARE = 9
 FILTER_TALK_THRU = 10
+
+
+class RaceChipFamily(Enum):
+    """Airoha SoC family controlling ANC filter IDs and command payloads."""
+
+    AB158X = "AB158X"
+    AB1568 = "AB1568"
+    AB1562 = "AB1562"
+    AB155X = "AB155X"
+
+    @classmethod
+    def from_name(cls, name: str | None) -> "RaceChipFamily":
+        if not name:
+            return cls.AB158X
+        upper = name.upper()
+        if "AB1562" in upper or "AB1563" in upper:
+            return cls.AB1562
+        if "AB1565_DUAL_CHIP" in upper or "AB1568_DUAL_CHIP" in upper:
+            return cls.AB1568
+        if upper.startswith("AB158") or upper.startswith("AB157") or upper.startswith("MT283"):
+            return cls.AB158X
+        if "AB1565" in upper or "AB1568" in upper or upper.startswith("MT"):
+            return cls.AB1568
+        return cls.AB155X
 
 
 class AncMode(Enum):
@@ -105,13 +131,16 @@ class BatteryState:
 
 @dataclass
 class DeviceState:
-    """Live state of the connected JBL Tour Pro 3 device."""
+    """Live state of the connected compatible JBL USB device."""
 
     connected: bool = False
     permission_denied: bool = False
     hidraw_path: str | None = None
+    device_name: str | None = None
+    usb_pid: int | None = None
     framing_mode: str | None = None
     chip_name: str | None = None
+    chip_family: RaceChipFamily = RaceChipFamily.AB158X
     firmware: str | None = None
     battery: BatteryState = field(default_factory=BatteryState)
     anc_mode: AncMode = AncMode.UNKNOWN
@@ -239,13 +268,32 @@ def cmd_get_anc() -> RaceFrame:
     return RaceFrame(TYPE_COMMAND, CMD_MMI_GET, struct.pack("<H", MOD_NOISE_CONTROL))
 
 
-def cmd_set_anc(mode: AncMode) -> RaceFrame:
-    payloads = {
-        AncMode.OFF: b"\x00\x0B",
-        AncMode.ANC: b"\x00\x0A\x01\x00",
-        AncMode.AMBIENT_AWARE: b"\x00\x0A\x09\x04",
-        AncMode.TALK_THRU: b"\x00\x0A\x0A\x04",
-    }
+def cmd_set_anc(
+    mode: AncMode,
+    chip_family: RaceChipFamily = RaceChipFamily.AB158X,
+) -> RaceFrame:
+    if chip_family == RaceChipFamily.AB155X:
+        payloads = {
+            AncMode.OFF: b"\x00\x0B",
+            AncMode.ANC: b"\x00\x0A\x01",
+            AncMode.AMBIENT_AWARE: b"\x00\x0A\x05",
+            AncMode.TALK_THRU: b"\x00\x0A\x06",
+        }
+    elif chip_family == RaceChipFamily.AB1562:
+        payloads = {
+            AncMode.OFF: b"\x00\x0B\x01",
+            AncMode.ANC: b"\x00\x0A\x01\x00\x01",
+            AncMode.AMBIENT_AWARE: b"\x00\x0A\x09\x04\x01",
+            AncMode.TALK_THRU: b"\x00\x0A\x0A\x04\x01",
+        }
+    else:
+        payloads = {
+            AncMode.OFF: b"\x00\x0B",
+            AncMode.ANC: b"\x00\x0A\x01\x00",
+            AncMode.AMBIENT_AWARE: b"\x00\x0A\x09\x04",
+            AncMode.TALK_THRU: b"\x00\x0A\x0A\x04",
+        }
+
     if mode not in payloads:
         raise ValueError(f"Unsupported target ANC mode: {mode}")
     return RaceFrame(TYPE_COMMAND, CMD_ANC_SET, payloads[mode])
@@ -270,11 +318,19 @@ def _assign_role_battery(battery: BatteryState, is_partner: bool, level: int | N
     battery.updated_at = time.time()
 
 
-def _decode_anc_filter(filter_id: int) -> AncMode:
+def _decode_anc_filter(
+    filter_id: int,
+    chip_family: RaceChipFamily = RaceChipFamily.AB158X,
+) -> AncMode:
     if filter_id == FILTER_OFF:
         return AncMode.OFF
     if filter_id in (FILTER_ANC, FILTER_ANC_ALT):
         return AncMode.ANC
+    if chip_family == RaceChipFamily.AB155X:
+        if filter_id == FILTER_AMBIENT_AWARE_155X:
+            return AncMode.AMBIENT_AWARE
+        if filter_id == FILTER_TALK_THRU_155X:
+            return AncMode.TALK_THRU
     if filter_id == FILTER_AMBIENT_AWARE:
         return AncMode.AMBIENT_AWARE
     if filter_id == FILTER_TALK_THRU:
@@ -334,6 +390,7 @@ def apply_frame(state: DeviceState, frame: RaceFrame) -> list[str]:
             name = _decode_ascii_clean(raw_val)
             if name and any(prefix in name.upper() for prefix in ("AB15", "MT28", "JBL")):
                 state.chip_name = name
+                state.chip_family = RaceChipFamily.from_name(name)
                 changes.append(f"chip={name}")
 
     elif frame.cmd_id == CMD_MMI_GET:
@@ -342,7 +399,7 @@ def apply_frame(state: DeviceState, frame: RaceFrame) -> list[str]:
             mod_id = p[0] | (p[1] << 8)
             status = p[2]
             if mod_id == MOD_NOISE_CONTROL and status == 0:
-                mode = _decode_anc_filter(p[3])
+                mode = _decode_anc_filter(p[3], state.chip_family)
                 if mode != AncMode.UNKNOWN:
                     state.anc_mode = mode
                 if len(p) >= 6:

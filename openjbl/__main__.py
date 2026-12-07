@@ -1,4 +1,4 @@
-"""Package entry point for `python3 -m jbl_hub` and `jbl-hub`."""
+"""Package entry point for `python3 -m openjbl` and `openjbl`."""
 
 from __future__ import annotations
 
@@ -8,11 +8,12 @@ import sys
 
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
+from . import APP_ID, APP_NAME
 from .ui.main_window import MainWindow
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="JBL Tour Hub — USB-HID controller for JBL Tour Pro 3")
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} — USB-HID controller for compatible JBL devices")
     parser.add_argument("--demo", action="store_true", help="Run in preview mode (Demo)")
     parser.add_argument(
         "--minimized",
@@ -26,8 +27,8 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
     app = QApplication(sys.argv)
-    app.setApplicationName("JBL Tour Hub")
-    app.setDesktopFileName("jbl-hub")
+    app.setApplicationName(APP_NAME)
+    app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
 
     window = MainWindow(demo=args.demo)

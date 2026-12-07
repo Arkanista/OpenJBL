@@ -1,10 +1,11 @@
-"""Main JBL Tour Hub window and background USB-HID worker."""
+"""Main OpenJBL window and background USB-HID worker."""
 
 from __future__ import annotations
 
 import copy
 import os
 import queue
+import re
 import time
 
 from PyQt6.QtCore import QSettings, QThread, QTimer, Qt, pyqtSignal
@@ -27,7 +28,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from .. import UDEV_RULE_NAME
+from .. import APP_NAME, UDEV_RULE_NAME
 from ..audio_mixer import (
     AudioState,
     get_audio_state,
@@ -40,10 +41,13 @@ from ..autostart import is_autostart_enabled, set_autostart_enabled
 from ..hid_transport import JblDeviceController
 from ..i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, normalize_language, tr
 from ..notifications import BatteryNotifier
-from ..race_protocol import AncMode, BatteryState, DeviceState
+from ..race_protocol import AncMode, BatteryState, DeviceState, RaceChipFamily
+from .logo import JblLogoWidget, build_app_icon
 from .theme import APP_QSS, JBL_TEXT_DIM, JBL_TEXT_MUTED
-from .tray import JblSystemTray, build_tray_icon
+from .tray import JblSystemTray
 from .widgets import AncModeCard, BatteryCard
+
+_LEADING_JBL_RE = re.compile(r"^jbl\s+", re.IGNORECASE)
 
 
 class HidWorker(QThread):
@@ -129,8 +133,11 @@ def _demo_state() -> DeviceState:
         connected=True,
         permission_denied=False,
         hidraw_path="/dev/hidraw15",
+        device_name="JBL Tour Pro 3",
+        usb_pid=0x20FD,
         framing_mode="demo",
         chip_name="AB1585_Earbuds",
+        chip_family=RaceChipFamily.AB158X,
         firmware="v6.0.1",
         battery=BatteryState(left=86, right=84, case=62, agent_is_right=True, updated_at=time.time()),
         anc_mode=AncMode.ANC,
@@ -138,8 +145,15 @@ def _demo_state() -> DeviceState:
     )
 
 
+def _format_header_product(device_name: str | None) -> str:
+    if not device_name:
+        return "OPENJBL"
+    stripped = _LEADING_JBL_RE.sub("", device_name.strip()).strip()
+    return (stripped or device_name).upper()
+
+
 class MainWindow(QMainWindow):
-    """JBL Tour Hub main window."""
+    """OpenJBL main window."""
 
     def __init__(self, demo: bool = False) -> None:
         super().__init__()
@@ -150,13 +164,13 @@ class MainWindow(QMainWindow):
         self._slider_guard = False
         self._audio_state = AudioState()
 
-        self._settings = QSettings("JBLTourHub", "JBLTourHub")
+        self._settings = QSettings(APP_NAME, APP_NAME)
         self._lang = normalize_language(self._settings.value("language", DEFAULT_LANGUAGE, type=str))
         self._close_to_tray = self._settings.value("close_to_tray", True, type=bool)
         self._notifications_enabled = self._settings.value("notifications_enabled", True, type=bool)
         self._autostart_enabled = is_autostart_enabled()
 
-        self.setWindowIcon(build_tray_icon(AncMode.ANC))
+        self.setWindowIcon(build_app_icon(AncMode.ANC))
         self.setMinimumWidth(660)
 
         self.setStyleSheet(APP_QSS)
@@ -202,19 +216,18 @@ class MainWindow(QMainWindow):
         header.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         header_l = QHBoxLayout(header)
         header_l.setContentsMargins(16, 12, 16, 12)
-        header_l.setSpacing(10)
+        header_l.setSpacing(12)
 
-        logo = QLabel("JBL")
-        logo.setObjectName("JblLogoBadge")
-        header_l.addWidget(logo)
+        self._logo_widget = JblLogoWidget(height=42)
+        header_l.addWidget(self._logo_widget)
 
         title_col = QVBoxLayout()
         title_col.setSpacing(1)
-        title_lbl = QLabel("TOUR PRO 3")
-        title_lbl.setObjectName("ProductTitle")
+        self._product_lbl = QLabel("OPENJBL")
+        self._product_lbl.setObjectName("ProductTitle")
         self._sub_lbl = QLabel()
         self._sub_lbl.setObjectName("ProductSub")
-        title_col.addWidget(title_lbl)
+        title_col.addWidget(self._product_lbl)
         title_col.addWidget(self._sub_lbl)
         header_l.addLayout(title_col, stretch=1)
 
@@ -507,7 +520,6 @@ class MainWindow(QMainWindow):
 
     def _apply_language(self) -> None:
         lang = self._lang
-        self.setWindowTitle(tr(lang, "window_title"))
         self._refresh_btn.setText(tr(lang, "btn_refresh"))
         self._perm_title.setText(tr(lang, "perm_title"))
         self._perm_desc.setText(tr(lang, "perm_desc"))
@@ -605,13 +617,19 @@ class MainWindow(QMainWindow):
         if not state.connected:
             self._notifier.reset()
         elif not self._demo_mode:
-            self._notifier.process_battery(state.battery)
+            self._notifier.process_battery(state.battery, device_name=state.device_name)
         if not self._demo_mode:
             self._render_state()
 
     def _render_state(self) -> None:
         state = self._active_state()
         lang = self._lang
+
+        self._product_lbl.setText(_format_header_product(state.device_name))
+        if state.device_name:
+            self.setWindowTitle(tr(lang, "window_title_device", device=state.device_name))
+        else:
+            self.setWindowTitle(tr(lang, "window_title"))
 
         if self._demo_mode:
             self._status_pill.setText(tr(lang, "status_demo"))
@@ -622,7 +640,12 @@ class MainWindow(QMainWindow):
             self._status_pill.setText(tr(lang, "status_perm_denied"))
             self._status_pill.setProperty("state", "warn")
             self._sub_lbl.setText(
-                tr(lang, "subtitle_perm_denied", path=state.hidraw_path or "/dev/hidraw*")
+                tr(
+                    lang,
+                    "subtitle_perm_denied",
+                    path=state.hidraw_path or "/dev/hidraw*",
+                    device=state.device_name or "JBL USB",
+                )
             )
             self._perm_banner.setVisible(True)
         elif state.connected and state.framing_mode:
@@ -676,6 +699,10 @@ class MainWindow(QMainWindow):
             self._demo_state.anc_mode = mode
             self._render_state()
             return
+        if self._live_state.connected:
+            # Highlight selected card immediately on the first click while DSP transitions
+            self._live_state.anc_mode = mode
+            self._render_state()
         self._append_log(tr(self._lang, "log_anc_request", mode=mode.label_for(self._lang)))
         if not self._worker.isRunning():
             self._worker.start()
@@ -745,6 +772,9 @@ class MainWindow(QMainWindow):
         self._copy_udev_btn.setText(tr(self._lang, "btn_copied"))
         QTimer.singleShot(2000, lambda: self._copy_udev_btn.setText(tr(self._lang, "btn_copy_udev")))
 
+    def _preferred_audio_name(self) -> str | None:
+        return self._active_state().device_name
+
     def _render_audio_labels(self) -> None:
         st = self._audio_state
         lang = self._lang
@@ -758,7 +788,7 @@ class MainWindow(QMainWindow):
         self._mic_mute_btn.setText(tr(lang, "btn_muted" if st.mic_muted else "btn_mute"))
 
     def _refresh_audio(self) -> None:
-        st: AudioState = get_audio_state()
+        st: AudioState = get_audio_state(self._preferred_audio_name())
         self._audio_state = st
         self._slider_guard = True
         try:
@@ -787,19 +817,19 @@ class MainWindow(QMainWindow):
     def _on_out_slider_changed(self, value: int) -> None:
         self._out_pct.setText(f"{value}%")
         if not self._slider_guard:
-            set_output_volume(value)
+            set_output_volume(value, self._preferred_audio_name())
 
     def _on_out_mute_toggled(self, checked: bool) -> None:
         if not self._slider_guard:
-            set_output_mute(checked)
+            set_output_mute(checked, self._preferred_audio_name())
             self._refresh_audio()
 
     def _on_mic_slider_changed(self, value: int) -> None:
         self._mic_pct.setText(f"{value}%")
         if not self._slider_guard:
-            set_mic_volume(value)
+            set_mic_volume(value, self._preferred_audio_name())
 
     def _on_mic_mute_toggled(self, checked: bool) -> None:
         if not self._slider_guard:
-            set_mic_mute(checked)
+            set_mic_mute(checked, self._preferred_audio_name())
             self._refresh_audio()
