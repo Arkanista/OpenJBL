@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import shlex
 import shutil
+
+from . import FLATPAK_APP_ID
 
 AUTOSTART_FILENAME = "openjbl.desktop"
 
@@ -17,7 +20,16 @@ def autostart_file(autostart_dir: Path | None = None) -> Path:
     return base / "autostart" / AUTOSTART_FILENAME
 
 
+def is_flatpak() -> bool:
+    return Path("/.flatpak-info").is_file()
+
+
 def resolve_exec_command() -> str:
+    if is_flatpak():
+        return f"flatpak run {FLATPAK_APP_ID} --minimized"
+    appimage_path = os.environ.get("APPIMAGE")
+    if appimage_path:
+        return f"{shlex.quote(appimage_path)} --minimized"
     installed_bin = shutil.which("openjbl")
     if installed_bin:
         return "openjbl --minimized"
@@ -26,6 +38,13 @@ def resolve_exec_command() -> str:
 
 
 def resolve_icon_value() -> str:
+    if is_flatpak():
+        return FLATPAK_APP_ID
+    appdir = os.environ.get("APPDIR")
+    if appdir:
+        appdir_icon = Path(appdir) / "usr" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "openjbl.svg"
+        if appdir_icon.exists():
+            return str(appdir_icon)
     for system_icon in (
         "/usr/share/icons/hicolor/scalable/apps/openjbl.svg",
         "/usr/local/share/icons/hicolor/scalable/apps/openjbl.svg",

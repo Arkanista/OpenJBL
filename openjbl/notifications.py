@@ -6,9 +6,10 @@ from dataclasses import dataclass, field
 import os
 import shutil
 import subprocess
+import sys
 from typing import Callable
 
-from . import APP_NAME
+from . import APP_ID, APP_NAME, FLATPAK_APP_ID
 from .i18n import DEFAULT_LANGUAGE, tr
 from .race_protocol import BatteryState
 
@@ -17,8 +18,24 @@ DOWNWARD_THRESHOLDS: tuple[int, ...] = (75, 50, 25, 20, 10)
 HYSTERESIS_PCT = 3
 
 
+def _is_flatpak() -> bool:
+    return os.path.exists("/.flatpak-info")
+
+
 def _resolve_icon_path() -> str:
-    candidates = (
+    if _is_flatpak():
+        return FLATPAK_APP_ID
+
+    candidates: list[str] = []
+    appdir = os.environ.get("APPDIR")
+    if appdir:
+        candidates.append(
+            os.path.join(appdir, "usr", "share", "icons", "hicolor", "scalable", "apps", "openjbl.svg")
+        )
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(os.path.join(str(meipass), "assets", "openjbl.svg"))
+    candidates.extend([
         "/usr/share/icons/hicolor/scalable/apps/openjbl.svg",
         "/usr/local/share/icons/hicolor/scalable/apps/openjbl.svg",
         os.path.join(
@@ -26,7 +43,7 @@ def _resolve_icon_path() -> str:
             "assets",
             "openjbl.svg",
         ),
-    )
+    ])
     for candidate in candidates:
         if os.path.exists(candidate):
             return candidate
@@ -169,6 +186,7 @@ def send_desktop_notification(
 ) -> str:
     """Send a desktop notification across any Linux DE via Freedesktop backends."""
     icon = icon_path if icon_path is not None else _resolve_icon_path()
+    desktop_entry = FLATPAK_APP_ID if _is_flatpak() else APP_ID
 
     notify_send_bin = shutil.which("notify-send")
     if notify_send_bin:
@@ -181,7 +199,7 @@ def send_desktop_notification(
                     f"--urgency={urgency}",
                     f"--expire-time={timeout_ms}",
                     "--category=device",
-                    "--hint=string:desktop-entry:openjbl",
+                    f"--hint=string:desktop-entry:{desktop_entry}",
                     "--",
                     title,
                     body,
@@ -198,7 +216,7 @@ def send_desktop_notification(
     gdbus_bin = shutil.which("gdbus")
     if gdbus_bin:
         urg_byte = _urgency_to_byte(urgency)
-        hints = f"{{'urgency': <byte {urg_byte}>, 'category': <'device'>, 'desktop-entry': <'openjbl'>}}"
+        hints = f"{{'urgency': <byte {urg_byte}>, 'category': <'device'>, 'desktop-entry': <'{desktop_entry}'>}}"
         try:
             proc = subprocess.run(
                 [

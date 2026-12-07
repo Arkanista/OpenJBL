@@ -23,7 +23,23 @@ Native Linux USB-HID desktop controller for **compatible JBL headphones and earb
 
 ---
 
-## One-Step Installation
+## Prebuilt Packages (GitHub Releases)
+
+Prebuilt packages for every tagged release are built automatically via GitHub Actions and attached to [**GitHub Releases**](https://github.com/Arkanista/OpenJBL/releases):
+
+- **Arch Linux (Pacman)**: `openjbl-*.pkg.tar.zst` (`sudo pacman -U openjbl-*.pkg.tar.zst`)
+- **Ubuntu 24.04 LTS, Ubuntu 26.04 LTS, Ubuntu 26.10**: `openjbl_*-1~ubuntu*_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Linux Mint 22.3**: `openjbl_*-1~mint22.3_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Debian 12 (Bookworm) & Debian 13 (Trixie)**: `openjbl_*-1~debian*_all.deb` (`sudo apt install ./openjbl_*.deb`)
+- **Flatpak (x86_64)**: `OpenJBL-*-x86_64.flatpak` (`flatpak install --user OpenJBL-*-x86_64.flatpak`)
+- **AppImage (x86_64)**: `OpenJBL-*-x86_64.AppImage` (`chmod +x OpenJBL-*.AppImage && ./OpenJBL-*.AppImage`)
+
+> **Using an Immutable Linux distribution** (Fedora Silverblue, Kinoite, Bazzite, SteamOS, NixOS, openSUSE Aeon/Kalpa, Vanilla OS)?
+> See the dedicated [**Immutable Linux Installation Guide**](docs/IMMUTABLE_LINUX.md) for Flatpak/AppImage setup and persistent `udev` rules.
+
+---
+
+## One-Step Installation (From Source)
 
 ### Arch Linux (Pacman Package)
 

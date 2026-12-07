@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
 
-from . import APP_ID, APP_NAME, __version__, get_display_version
+from . import APP_ID, APP_NAME, FLATPAK_APP_ID, __version__, get_display_version
 from .ui.main_window import MainWindow
 
 
@@ -47,7 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setApplicationVersion(__version__)
-    if _has_installed_desktop_file(APP_ID):
+    if Path("/.flatpak-info").is_file():
+        app.setDesktopFileName(FLATPAK_APP_ID)
+    elif _has_installed_desktop_file(APP_ID):
         app.setDesktopFileName(APP_ID)
     app.setQuitOnLastWindowClosed(False)
 

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Arkanista.OpenJBL</id>
+  <name>OpenJBL</name>
+  <summary>Native Linux USB-HID battery monitor and ANC controller for compatible JBL devices</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.Arkanista">
+    <name>Arkanista</name>
+  </developer>
+  <description>
+    <p>
+      OpenJBL is a native Linux USB-HID desktop controller for compatible JBL headphones and
+      earbuds built on Airoha RACE over USB-HID (including JBL Tour Pro 3 via its Smart
+      Charging Case USB audio transmitter), with no Bluetooth pairing required.
+    </p>
+    <p>
+      Features include Left/Right earbud and Charging Case battery telemetry, Noise Control
+      switching (ANC, Ambient Aware, TalkThru, Off), DE-agnostic desktop notifications,
+      system tray integration, autostart, and EN/PL live language switching.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.Arkanista.OpenJBL.desktop</launchable>
+  <url type="homepage">https://github.com/Arkanista/OpenJBL</url>
+  <url type="bugtracker">https://github.com/Arkanista/OpenJBL/issues</url>
+  <provides>
+    <binary>openjbl</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="0.4.0" date="2026-12-07" />
+  </releases>
+</component>

@@ -1,0 +1,35 @@
+id: io.github.Arkanista.OpenJBL
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+base: com.riverbankcomputing.PyQt.BaseApp
+base-version: '6.10'
+command: openjbl
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+finish-args:
+  - --share=ipc
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --device=all
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-config/autostart:create
+  - --env=PYTHONPATH=/app/lib/openjbl
+modules:
+  - name: openjbl
+    buildsystem: simple
+    build-commands:
+      - install -d /app/lib/openjbl/openjbl/ui /app/bin /app/share/openjbl
+      - install -m 644 openjbl/*.py /app/lib/openjbl/openjbl/
+      - install -m 644 openjbl/ui/*.py /app/lib/openjbl/openjbl/ui/
+      - printf '#!/usr/bin/env sh\nexec python3 -m openjbl "$@"\n' > /app/bin/openjbl
+      - printf '#!/usr/bin/env sh\nexec python3 -m openjbl.probe "$@"\n' > /app/bin/openjbl-probe
+      - chmod 755 /app/bin/openjbl /app/bin/openjbl-probe
+      - install -Dm 644 99-openjbl.rules /app/share/openjbl/99-openjbl.rules
+      - install -Dm 644 packaging/flatpak/io.github.Arkanista.OpenJBL.desktop /app/share/applications/io.github.Arkanista.OpenJBL.desktop
+      - install -Dm 644 assets/openjbl.svg /app/share/icons/hicolor/scalable/apps/io.github.Arkanista.OpenJBL.svg
+      - install -Dm 644 packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml /app/share/metainfo/io.github.Arkanista.OpenJBL.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

@@ -20,7 +20,7 @@
 - **Verification checklist:**
   - Run `python3 -m unittest discover -s tests -v` (enforces `PKGBUILD` ↔ `openjbl.__version__` sync and strict EN/PL translation parity).
   - Run `python3 openjbl.py --version` and `python3 -m openjbl.probe --version` (on a clean tagged commit `vX.Y.Z`, both must print `OpenJBL vX.Y.Z` / `OpenJBL Probe vX.Y.Z` without `+g<sha>`).
-  - When publishing a release to GitHub (`https://github.com/Arkanista/openjbl`), push both branch and tags:
+  - When publishing a release to GitHub (`https://github.com/Arkanista/OpenJBL`), push both branch and tags:
     ```bash
     git push origin main --tags
     ```
