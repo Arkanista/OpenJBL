@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=JBL Tour Hub
+GenericName=JBL Headphones Controller
+GenericName[pl]=Kontroler słuchawek JBL
+Comment=USB-HID battery monitor and ANC controller for JBL Tour Pro 3
+Comment[pl]=Monitor baterii i kontrola ANC dla JBL Tour Pro 3 po USB-HID
+Exec=jbl-hub
+Icon=jbl-hub
+Terminal=false
+Categories=AudioVideo;Audio;Settings;
+StartupWMClass=jbl-hub

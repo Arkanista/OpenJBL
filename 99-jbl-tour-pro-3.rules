@@ -1,0 +1,2 @@
+# Allow active local user and input group to access JBL Tour Pro 3 Smart Charging Case HID interface
+SUBSYSTEM=="hidraw", KERNEL=="hidraw*", ATTRS{idVendor}=="0ecb", ATTRS{idProduct}=="20fd", GROUP:="input", MODE:="0660", TAG+="uaccess"

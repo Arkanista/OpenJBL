@@ -1,0 +1,202 @@
+"""Standalone non-destructive USB HID probe CLI for JBL Tour Pro 3."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+
+from . import DEVICE_NAME, PID, UDEV_RULE_NAME, VID
+from .hid_transport import (
+    HidError,
+    HidFraming,
+    HidNotFoundError,
+    HidPermissionError,
+    JblHidTransport,
+    find_jbl_hidraw,
+)
+from .race_protocol import (
+    AncMode,
+    DeviceState,
+    RaceStreamParser,
+    apply_frames,
+    cmd_enable_push,
+    cmd_get_agent_role,
+    cmd_get_anc,
+    cmd_get_battery,
+    cmd_get_case_battery,
+    cmd_get_chip_name,
+    cmd_get_firmware,
+    cmd_set_anc,
+)
+
+ANC_ARG_MAP = {
+    "off": AncMode.OFF,
+    "anc": AncMode.ANC,
+    "ambient": AncMode.AMBIENT_AWARE,
+    "talkthru": AncMode.TALK_THRU,
+}
+
+
+def _find_rule_path() -> str:
+    root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidates = (
+        os.path.join(root_dir, UDEV_RULE_NAME),
+        os.path.join("/usr/lib/udev/rules.d", UDEV_RULE_NAME),
+        os.path.join("/etc/udev/rules.d", UDEV_RULE_NAME),
+    )
+    for path in candidates:
+        if os.path.exists(path):
+            return path
+    return candidates[0]
+
+
+def _print_permission_help(hid_path: str) -> None:
+    rule_src = _find_rule_path()
+    print(f"[!] Permission denied for {hid_path} ({DEVICE_NAME} {VID:04x}:{PID:04x}).")
+    print("    Install the udev rule and re-run:")
+    print()
+    print(f"    sudo cp {rule_src} /etc/udev/rules.d/{UDEV_RULE_NAME} && \\")
+    print("      sudo udevadm control --reload-rules && \\")
+    print("      sudo udevadm trigger --subsystem-match=hidraw")
+
+
+def run_listen(transport: JblHidTransport, seconds: float) -> int:
+    print(f"Passively listening (HIDIOCGINPUT 0x07) on {transport.path} for {seconds:.1f} s...")
+    print("Tap the charging case screen (e.g. switch ANC or remove earbuds) to observe HID frames.")
+    transport.drain()
+    parsers: dict[int, RaceStreamParser] = {}
+    state = DeviceState()
+    deadline = time.monotonic() + seconds
+    count = 0
+
+    while time.monotonic() < deadline:
+        target, chunk = transport.get_input_chunk()
+        if not chunk:
+            time.sleep(0.025)
+            continue
+        count += 1
+        ts = time.strftime("%H:%M:%S")
+        parser = parsers.setdefault(target, RaceStreamParser())
+        frames = parser.feed(chunk)
+        print(f"[{ts}] tgt=0x{target:02X} ({len(chunk):2d} B): {chunk.hex(' ')}")
+        if frames:
+            updates = apply_frames(state, frames)
+            print(f"          RACE: {frames} | updates={updates}")
+
+    print(f"Finished listening. Received {count} non-empty packets.")
+    return 0
+
+
+def run_probe(transport: JblHidTransport) -> int:
+    print(f"Detected {DEVICE_NAME} at {transport.path}")
+    transport.drain()
+
+    print("\n1) Local charging case (target 0x00 — USB dongle)...")
+    local_state = DeviceState(connected=True, hidraw_path=transport.path)
+    for label, cmd in (
+        ("Dongle Chip (0x0A00:1002)", cmd_get_chip_name(48)),
+        ("Dongle Firmware (0x1C07)", cmd_get_firmware()),
+    ):
+        frames = transport.exchange(cmd, HidFraming.AIROHA_LOCAL_06, timeout_ms=350)
+        updates = apply_frames(local_state, frames)
+        print(f"  {label:28s}: {updates or frames}")
+
+    print("\n2) Earbuds via case relay (target 0x80 — AB1585)...")
+    remote_state = DeviceState(connected=True, hidraw_path=transport.path)
+    transport.exchange(cmd_enable_push(), HidFraming.AIROHA_REMOTE_06, timeout_ms=250)
+
+    remote_cmds = (
+        ("Earbuds Chip (0x0A00:1002)", cmd_get_chip_name(48)),
+        ("Earbuds Firmware (0x1C07)", cmd_get_firmware()),
+        ("Agent Role (0x0CD4)", cmd_get_agent_role()),
+        ("Battery Agent (0x0CD6:00)", cmd_get_battery(partner=False)),
+        ("Battery Partner (0x0CD6:01)", cmd_get_battery(partner=True)),
+        ("Case Battery (0x000B)", cmd_get_case_battery()),
+        ("ANC Status (0x0901:0005)", cmd_get_anc()),
+    )
+
+    got_any = False
+    for label, cmd in remote_cmds:
+        frames = transport.exchange(cmd, HidFraming.AIROHA_REMOTE_06, timeout_ms=450)
+        if frames:
+            got_any = True
+        updates = apply_frames(remote_state, frames)
+        print(f"  {label:28s}: {updates or frames}")
+
+    print("\n=== State Summary ===")
+    print(f"  Case (USB)    : {local_state.chip_name or 'unknown'} ({local_state.firmware or '--'})")
+    print(f"  Earbuds       : {remote_state.chip_name or 'unknown'} ({remote_state.firmware or '--'})")
+    print(
+        "  Agent         : "
+        + ("Right" if remote_state.battery.agent_is_right else "Left" if remote_state.battery.agent_is_right is False else "--")
+    )
+    print(f"  Left Battery  : {remote_state.battery.left if remote_state.battery.left is not None else '--'}%")
+    print(f"  Right Battery : {remote_state.battery.right if remote_state.battery.right is not None else '--'}%")
+    print(f"  Case Battery  : {remote_state.battery.case if remote_state.battery.case is not None else '--'}%")
+    print(f"  ANC Mode      : {remote_state.anc_mode.label}")
+
+    if not got_any:
+        print("\n[!] Earbuds did not reply on target 0x80 (they may be asleep inside a closed case).")
+        return 1
+    return 0
+
+
+def run_set_anc(transport: JblHidTransport, mode: AncMode) -> int:
+    framing = transport.detect_framing()
+    if framing != HidFraming.AIROHA_REMOTE_06:
+        print("[!] Earbuds did not respond on target 0x80.")
+        return 1
+    print(f"Setting ANC mode to {mode.label}...")
+    ack = transport.exchange(cmd_set_anc(mode), HidFraming.AIROHA_REMOTE_06, timeout_ms=350)
+    time.sleep(0.12)
+    readback = transport.exchange(cmd_get_anc(), HidFraming.AIROHA_REMOTE_06, timeout_ms=450)
+    state = DeviceState()
+    apply_frames(state, ack + readback)
+    print(f"ACK: {ack}")
+    print(f"ANC readback: {state.anc_mode.label}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="USB HID diagnostic probe for JBL Tour Pro 3")
+    parser.add_argument("--probe", action="store_true", help="Run full read-only probe (default)")
+    parser.add_argument("--listen", type=float, metavar="SECONDS", help="Passively listen for HID reports")
+    parser.add_argument(
+        "--set-anc",
+        choices=list(ANC_ARG_MAP.keys()),
+        help="Switch ANC mode",
+    )
+    parser.add_argument("--verbose", "-v", action="store_true", help="Show raw TX/RX logs")
+    args = parser.parse_args(argv)
+
+    hid_path = find_jbl_hidraw()
+    if not hid_path:
+        print(f"[!] Connected device {DEVICE_NAME} ({VID:04x}:{PID:04x}) not found.")
+        return 1
+
+    log_cb = (lambda m: print(f"  {m}")) if args.verbose else None
+    transport = JblHidTransport(path=hid_path, log_cb=log_cb)
+    try:
+        transport.open()
+        if args.listen is not None:
+            return run_listen(transport, args.listen)
+        if args.set_anc is not None:
+            return run_set_anc(transport, ANC_ARG_MAP[args.set_anc])
+        return run_probe(transport)
+    except HidPermissionError as exc:
+        _print_permission_help(exc.path)
+        return 2
+    except HidNotFoundError as exc:
+        print(f"[!] {exc}")
+        return 1
+    except HidError as exc:
+        print(f"[!] HID error: {exc}")
+        return 1
+    finally:
+        transport.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
