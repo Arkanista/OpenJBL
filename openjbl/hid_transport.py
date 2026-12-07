@@ -470,6 +470,16 @@ class JblDeviceController:
             if updates:
                 self._log(f"Queued HID updates: {', '.join(updates)}")
 
+    def _clear_earbud_metrics(self, clear_case: bool = False) -> None:
+        self.state.battery.left = None
+        self.state.battery.right = None
+        self.state.battery.agent_is_right = None
+        if clear_case:
+            self.state.battery.case = None
+            self.state.battery.updated_at = 0.0
+        self.state.anc_mode = AncMode.UNKNOWN
+        self.state.anc_gain = None
+
     def connect(self) -> DeviceState:
         self.state.raw_error = None
         self.state.permission_denied = False
@@ -487,6 +497,8 @@ class JblDeviceController:
             framing = self.transport.detect_framing()
             if framing is None:
                 self.state.framing_mode = None
+                self.state.earbuds_connected = False
+                self._clear_earbud_metrics()
                 self.state.raw_error = (
                     "Connected to USB-HID, but device did not reply to RACE probe."
                 )
@@ -494,25 +506,26 @@ class JblDeviceController:
 
             self.state.framing_mode = framing.value
             self._initial_sync()
-
-            if framing == HidFraming.AIROHA_LOCAL_06 and self.state.chip_name and "DONGLE" in self.state.chip_name.upper():
-                self.state.raw_error = "Case/dongle connected, earbuds are asleep or out of range."
         except HidPermissionError as exc:
             self.state.connected = False
+            self.state.earbuds_connected = False
             self.state.permission_denied = True
             self.state.hidraw_path = exc.path
+            self._clear_earbud_metrics(clear_case=True)
             if exc.device is not None:
                 self.state.device_name = exc.device.name
                 self.state.usb_pid = exc.device.pid
             self.state.raw_error = str(exc)
         except HidNotFoundError as exc:
             self.state.connected = False
+            self.state.earbuds_connected = False
             dev = find_jbl_device()
             self.state.hidraw_path = dev.path if dev else None
             self.state.device_name = dev.name if dev else None
             self.state.usb_pid = dev.pid if dev else None
             self.state.framing_mode = None
             self.transport.framing = None
+            self._clear_earbud_metrics(clear_case=True)
             self.state.raw_error = str(exc)
         except HidError as exc:
             self.state.raw_error = str(exc)
@@ -522,28 +535,45 @@ class JblDeviceController:
     def close(self) -> None:
         self.transport.close()
         self.state.connected = False
+        self.state.earbuds_connected = False
 
-    def _run_commands(self, cmds: list[RaceFrame], timeout_ms: int = 420) -> None:
+    def _run_commands(self, cmds: list[RaceFrame], timeout_ms: int = 420) -> int:
         framing = self.transport.framing
         if framing is None:
-            return
+            return 0
+        replies = 0
         for cmd in cmds:
             frames = self.transport.exchange(cmd, framing, timeout_ms=timeout_ms)
             if frames:
+                replies += len(frames)
                 updates = apply_frames(self.state, frames)
                 if updates:
                     self._log(f"State updated: {', '.join(updates)}")
+        return replies
 
     def _initial_sync(self) -> None:
         if self.transport.framing == HidFraming.AIROHA_LOCAL_06:
             self._run_commands([
                 cmd_get_chip_name(),
                 cmd_get_firmware(),
+            ])
+            is_dongle = bool(self.state.chip_name and "DONGLE" in self.state.chip_name.upper())
+            if is_dongle:
+                self.state.earbuds_connected = False
+                self._clear_earbud_metrics()
+                self.state.raw_error = None
+                self._log("Dongle connected, earbuds docked/asleep — skipping 0x0CD6")
+                return
+
+            # Direct wired Airoha USB headset (not a dongle)
+            self.state.earbuds_connected = True
+            self._run_commands([
                 cmd_get_battery(partner=False),
                 cmd_get_anc(),
             ])
             return
 
+        self.state.earbuds_connected = True
         self._run_commands([
             cmd_enable_push(),
             cmd_get_chip_name(),
@@ -556,7 +586,11 @@ class JblDeviceController:
         ])
 
     def refresh(self) -> DeviceState:
-        if not self.transport.is_open or self.transport.framing is None:
+        if (
+            not self.transport.is_open
+            or self.transport.framing is None
+            or not self.state.earbuds_connected
+        ):
             return self.connect()
         try:
             self._apply_drained(self.transport.drain())
@@ -566,25 +600,40 @@ class JblDeviceController:
                     cmd_get_anc(),
                 ])
             else:
-                self._run_commands([
+                replies = self._run_commands([
                     cmd_get_agent_role(),
                     cmd_get_battery(partner=False),
                     cmd_get_battery(partner=True),
                     cmd_get_case_battery(),
                     cmd_get_anc(),
                 ])
+                if replies == 0:
+                    # Earbuds likely returned to the closed case; verify if local dongle still responds.
+                    local_replies = self.transport.exchange(
+                        cmd_get_chip_name(),
+                        HidFraming.AIROHA_LOCAL_06,
+                        timeout_ms=280,
+                    )
+                    if local_replies:
+                        apply_frames(self.state, local_replies)
+                        self.transport.framing = HidFraming.AIROHA_LOCAL_06
+                        self.state.framing_mode = HidFraming.AIROHA_LOCAL_06.value
+                        self.state.earbuds_connected = False
+                        self._clear_earbud_metrics()
                 self.state.raw_error = None
         except HidError as exc:
             self.state.raw_error = str(exc)
             if isinstance(exc, HidNotFoundError):
                 self.state.connected = False
+                self.state.earbuds_connected = False
                 self.transport.framing = None
                 self.state.framing_mode = None
+                self._clear_earbud_metrics(clear_case=True)
         return self.state
 
     def poll_unsolicited(self, timeout_ms: int = 80) -> bool:
         """Read pending unsolicited push notifications without sending queries."""
-        if not self.transport.is_open:
+        if not self.transport.is_open or not self.state.earbuds_connected:
             return False
         changed = False
         target_filter = (
@@ -596,9 +645,11 @@ class JblDeviceController:
                 changed = True
         except HidNotFoundError as exc:
             self.state.connected = False
+            self.state.earbuds_connected = False
             self.state.raw_error = str(exc)
             self.transport.framing = None
             self.state.framing_mode = None
+            self._clear_earbud_metrics(clear_case=True)
             changed = True
         except HidError:
             pass

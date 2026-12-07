@@ -112,7 +112,8 @@ class HidWorker(QThread):
                 pass
 
             now = time.monotonic()
-            if self._controller.state.connected and self._controller.transport.framing is not None:
+            st = self._controller.state
+            if st.connected and st.earbuds_connected and self._controller.transport.framing is not None:
                 if self._controller.poll_unsolicited(timeout_ms=80):
                     self._publish()
                 if now - last_poll >= 10.0:
@@ -131,6 +132,7 @@ class HidWorker(QThread):
 def _demo_state() -> DeviceState:
     return DeviceState(
         connected=True,
+        earbuds_connected=True,
         permission_denied=False,
         hidraw_path="/dev/hidraw15",
         device_name="JBL Tour Pro 3",
@@ -614,7 +616,7 @@ class MainWindow(QMainWindow):
 
     def _on_hid_state(self, state: DeviceState) -> None:
         self._live_state = state
-        if not state.connected:
+        if not (state.connected and state.earbuds_connected):
             self._notifier.reset()
         elif not self._demo_mode:
             self._notifier.process_battery(state.battery, device_name=state.device_name)
@@ -648,7 +650,7 @@ class MainWindow(QMainWindow):
                 )
             )
             self._perm_banner.setVisible(True)
-        elif state.connected and state.framing_mode:
+        elif state.connected and state.earbuds_connected and state.framing_mode:
             self._status_pill.setText(tr(lang, "status_connected", path=state.hidraw_path))
             self._status_pill.setProperty("state", "connected")
             meta = []
@@ -659,6 +661,19 @@ class MainWindow(QMainWindow):
                 meta.append(f"FW {fw}")
             meta.append(f"RACE ({state.framing_mode})")
             self._sub_lbl.setText(" • ".join(meta))
+            self._perm_banner.setVisible(False)
+        elif state.connected and state.framing_mode:
+            self._status_pill.setText(tr(lang, "status_in_case"))
+            self._status_pill.setProperty("state", "warn")
+            meta = []
+            if state.chip_name:
+                meta.append(state.chip_name)
+            if state.firmware:
+                fw = state.firmware if state.firmware.lower().startswith("v") else f"v{state.firmware}"
+                meta.append(f"FW {fw}")
+            self._sub_lbl.setText(
+                tr(lang, "subtitle_in_case", meta=" • ".join(meta) or state.hidraw_path)
+            )
             self._perm_banner.setVisible(False)
         elif state.connected:
             self._status_pill.setText(tr(lang, "status_hid_open", path=state.hidraw_path))
@@ -675,8 +690,13 @@ class MainWindow(QMainWindow):
         self._status_pill.style().polish(self._status_pill)
 
         b = state.battery
-        self._batt_left.set_battery(b.left)
-        self._batt_right.set_battery(b.right)
+        in_case_note = (
+            tr(lang, "batt_status_in_case")
+            if (not self._demo_mode and state.connected and not state.earbuds_connected and state.framing_mode)
+            else None
+        )
+        self._batt_left.set_battery(b.left, note=in_case_note if b.left is None else None)
+        self._batt_right.set_battery(b.right, note=in_case_note if b.right is None else None)
         self._batt_case.set_battery(b.case)
         if b.updated_at > 0:
             self._batt_updated_lbl.setText(
@@ -699,7 +719,7 @@ class MainWindow(QMainWindow):
             self._demo_state.anc_mode = mode
             self._render_state()
             return
-        if self._live_state.connected:
+        if self._live_state.connected and self._live_state.earbuds_connected:
             # Highlight selected card immediately on the first click while DSP transitions
             self._live_state.anc_mode = mode
             self._render_state()

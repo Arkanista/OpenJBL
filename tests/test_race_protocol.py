@@ -252,6 +252,75 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
 
         self.assertEqual(ctrl.state.anc_mode, AncMode.ANC)
 
+    def test_dongle_only_mode_never_queries_dongle_battery_as_earbud(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.transport.open = MagicMock(return_value="/dev/hidraw14")
+        ctrl.transport.drain = MagicMock(return_value=[])
+        ctrl.transport.detect_framing = MagicMock(return_value=HidFraming.AIROHA_LOCAL_06)
+        ctrl.transport.framing = HidFraming.AIROHA_LOCAL_06
+
+        chip_resp = RaceFrame(
+            TYPE_RESPONSE,
+            CMD_NV_READ,
+            struct.pack("<H", 19) + b"AB1571D_ULL2_DONGLE",
+        )
+        fw_resp = RaceFrame(TYPE_INDICATION, CMD_FIRMWARE_VER, b"\x00\x00\x06v4.6.6")
+
+        sent_cmd_ids: list[int] = []
+
+        def fake_exchange(cmd: RaceFrame, framing: HidFraming, timeout_ms: int = 420) -> list[RaceFrame]:
+            sent_cmd_ids.append(cmd.cmd_id)
+            if cmd.cmd_id == CMD_NV_READ:
+                return [chip_resp]
+            if cmd.cmd_id == CMD_FIRMWARE_VER:
+                return [fw_resp]
+            return []
+
+        ctrl.transport.exchange = MagicMock(side_effect=fake_exchange)
+        ctrl.state.battery.left = 80
+        ctrl.state.battery.right = 75
+        ctrl.state.anc_mode = AncMode.ANC
+
+        st = ctrl.connect()
+        self.assertTrue(st.connected)
+        self.assertFalse(st.earbuds_connected)
+        self.assertIsNone(st.battery.left)
+        self.assertIsNone(st.battery.right)
+        self.assertEqual(st.anc_mode, AncMode.UNKNOWN)
+        self.assertNotIn(CMD_EARBUD_BATTERY, sent_cmd_ids)
+
+    def test_refresh_transitions_to_in_case_when_earbuds_stop_replying(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.state.connected = True
+        ctrl.state.earbuds_connected = True
+        ctrl.state.battery.left = 85
+        ctrl.state.battery.right = 82
+        ctrl.state.anc_mode = AncMode.ANC
+        ctrl.transport._fd = 99
+        ctrl.transport.framing = HidFraming.AIROHA_REMOTE_06
+        ctrl.transport.drain = MagicMock(return_value=[])
+
+        dongle_chip = RaceFrame(
+            TYPE_RESPONSE,
+            CMD_NV_READ,
+            struct.pack("<H", 19) + b"AB1571D_ULL2_DONGLE",
+        )
+
+        def fake_exchange(cmd: RaceFrame, framing: HidFraming, timeout_ms: int = 420) -> list[RaceFrame]:
+            if framing == HidFraming.AIROHA_LOCAL_06 and cmd.cmd_id == CMD_NV_READ:
+                return [dongle_chip]
+            return []
+
+        ctrl.transport.exchange = MagicMock(side_effect=fake_exchange)
+        st = ctrl.refresh()
+
+        self.assertTrue(st.connected)
+        self.assertFalse(st.earbuds_connected)
+        self.assertEqual(ctrl.transport.framing, HidFraming.AIROHA_LOCAL_06)
+        self.assertIsNone(st.battery.left)
+        self.assertIsNone(st.battery.right)
+        self.assertEqual(st.anc_mode, AncMode.UNKNOWN)
+
 
 if __name__ == "__main__":
     unittest.main()

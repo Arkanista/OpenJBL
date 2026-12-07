@@ -148,11 +148,14 @@ class JblSystemTray(QSystemTrayIcon):
 
         prefix = "[DEMO] " if demo else ""
         device = state.device_name or APP_NAME
-        self._batt_action.setText(
-            tr(self._lang, "tray_batt_fmt", prefix=prefix, left=l_txt, right=r_txt, case=c_txt)
-        )
 
-        if state.connected or demo:
+        if not demo and state.connected and not state.earbuds_connected:
+            self._batt_action.setText(tr(self._lang, "tray_in_case_line"))
+            self.setToolTip(tr(self._lang, "tray_tooltip_in_case", device=device))
+        elif state.connected or demo:
+            self._batt_action.setText(
+                tr(self._lang, "tray_batt_fmt", prefix=prefix, left=l_txt, right=r_txt, case=c_txt)
+            )
             self.setToolTip(
                 tr(
                     self._lang,
@@ -166,8 +169,14 @@ class JblSystemTray(QSystemTrayIcon):
                 )
             )
         elif state.permission_denied:
+            self._batt_action.setText(
+                tr(self._lang, "tray_batt_fmt", prefix=prefix, left=l_txt, right=r_txt, case=c_txt)
+            )
             self.setToolTip(tr(self._lang, "tray_tooltip_perm"))
         else:
+            self._batt_action.setText(
+                tr(self._lang, "tray_batt_fmt", prefix=prefix, left=l_txt, right=r_txt, case=c_txt)
+            )
             self.setToolTip(tr(self._lang, "tray_tooltip_disc"))
 
         for mode, act in self._anc_actions.items():

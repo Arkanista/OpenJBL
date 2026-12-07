@@ -134,6 +134,7 @@ class DeviceState:
     """Live state of the connected compatible JBL USB device."""
 
     connected: bool = False
+    earbuds_connected: bool = False
     permission_denied: bool = False
     hidraw_path: str | None = None
     device_name: str | None = None
