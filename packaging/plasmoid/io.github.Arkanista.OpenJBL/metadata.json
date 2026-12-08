@@ -16,7 +16,7 @@
         "License": "MIT",
         "Name": "OpenJBL",
         "Name[pl]": "OpenJBL",
-        "Version": "0.8.2",
+        "Version": "0.8.3",
         "Website": "https://github.com/Arkanista/OpenJBL"
     },
     "X-Plasma-API": "declarativeappletscript",
