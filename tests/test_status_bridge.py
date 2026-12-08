@@ -264,6 +264,12 @@ class StatusBridgeTests(unittest.TestCase):
         cfg_props = set(re.findall(r"property\s+(?:alias|bool|int|string)\s+cfg_([A-Za-z0-9_]+)", cfg_qml))
         self.assertEqual(cfg_props, entries)
 
+        # Do not auto-inject wide battery widget into the Plasma System Tray
+        self.assertNotIn("X-Plasma-NotificationArea", meta)
+
+        compact_qml = (PLASMOID_DIR / "contents" / "ui" / "CompactRepresentation.qml").read_text(encoding="utf-8")
+        self.assertIn("clip: true", compact_qml)
+
         # Plasma 6 PlasmoidItem owns toolTipMainText/toolTipSubText directly (not attached Plasmoid.*)
         main_qml = (PLASMOID_DIR / "contents" / "ui" / "main.qml").read_text(encoding="utf-8")
         self.assertNotIn("Plasmoid.toolTipMainText", main_qml)
