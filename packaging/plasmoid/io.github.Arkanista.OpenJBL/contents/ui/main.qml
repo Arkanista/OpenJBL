@@ -191,8 +191,8 @@ PlasmoidItem {
 
     Plasmoid.icon: "openjbl"
     Plasmoid.status: (connected || demoMode) ? PlasmaCore.Types.ActiveStatus : PlasmaCore.Types.PassiveStatus
-    Plasmoid.toolTipMainText: deviceName ? deviceName : "OpenJBL"
-    Plasmoid.toolTipSubText: {
+    toolTipMainText: deviceName ? deviceName : "OpenJBL"
+    toolTipSubText: {
         var lines = [statusLabel()];
         if (earbudsConnected || demoMode || battLeft !== null || battRight !== null || battCase !== null) {
             lines.push(
