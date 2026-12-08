@@ -39,7 +39,7 @@ from ..audio_mixer import (
     set_output_volume,
 )
 from ..autostart import is_autostart_enabled, set_autostart_enabled
-from ..hid_transport import JblDeviceController, build_udev_command
+from ..hid_transport import JblDeviceController, SuspendDetector, build_udev_command
 from ..i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, normalize_language, tr
 from ..notifications import BatteryNotifier
 from ..race_protocol import AncMode, BatteryState, DeviceState, RaceChipFamily
@@ -58,6 +58,7 @@ class HidWorker(QThread):
 
     state_updated = pyqtSignal(object)  # DeviceState snapshot
     log_emitted = pyqtSignal(str)
+    resumed = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -91,8 +92,22 @@ class HidWorker(QThread):
 
         last_poll = time.monotonic()
         last_reconnect = time.monotonic()
+        suspend_detector = SuspendDetector(threshold_sec=2.0)
 
         while self._running:
+            sleep_gap = suspend_detector.check_resumed()
+            if sleep_gap is not None:
+                self._emit_log(
+                    f"System resume detected (~{sleep_gap:.1f}s suspended) — re-probing USB-HID..."
+                )
+                self._controller.close()
+                self._controller.transport.framing = None
+                self._controller.connect()
+                self._publish()
+                self.resumed.emit()
+                last_poll = time.monotonic()
+                last_reconnect = time.monotonic()
+
             try:
                 cmd, arg = self._cmd_queue.get(timeout=0.25)
                 if cmd == "stop":
@@ -199,6 +214,7 @@ class MainWindow(QMainWindow):
         self._worker = HidWorker(self)
         self._worker.state_updated.connect(self._on_hid_state)
         self._worker.log_emitted.connect(self._append_log)
+        self._worker.resumed.connect(self._refresh_audio)
         if not demo:
             self._worker.start()
 
@@ -669,7 +685,7 @@ class MainWindow(QMainWindow):
         self._mic_vol_timer.stop()
         if self._worker.isRunning():
             self._worker.stop()
-            self._worker.wait(1500)
+            self._worker.wait(5000)
         if self._tray is not None:
             self._tray.hide()
         if os.environ.get("OPENJBL_SELF_TEST") != "1":

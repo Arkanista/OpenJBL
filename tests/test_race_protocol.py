@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import os
 import struct
 import sys
 import tempfile
@@ -18,7 +20,10 @@ from openjbl.hid_transport import (
     TARGET_LOCAL,
     TARGET_REMOTE,
     HidFraming,
+    HidNotFoundError,
     JblDeviceController,
+    JblHidTransport,
+    SuspendDetector,
     clean_device_name,
     decode_hid_race_frames,
     decode_hid_report,
@@ -355,6 +360,122 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
         self.assertIsNone(st.battery.left)
         self.assertIsNone(st.battery.right)
         self.assertEqual(st.anc_mode, AncMode.UNKNOWN)
+
+    def test_disconnect_errnos_include_suspend_resume_errors(self) -> None:
+        cmd = RaceFrame(TYPE_COMMAND, CMD_NV_READ, b"\x02\x10\x30\x00")
+        for err_no in (errno.ESHUTDOWN, errno.ETIMEDOUT):
+            t_in = JblHidTransport(path="/dev/hidraw99")
+            t_in._fd = 77
+            t_in.close = MagicMock(wraps=t_in.close)
+            with patch("openjbl.hid_transport.os.close"), patch(
+                "openjbl.hid_transport.fcntl.ioctl", side_effect=OSError(err_no, "resume err")
+            ):
+                with self.assertRaises(HidNotFoundError):
+                    t_in.get_input_chunk()
+            self.assertIsNone(t_in._fd)
+
+            t_out = JblHidTransport(path="/dev/hidraw99")
+            t_out._fd = 88
+            with patch("openjbl.hid_transport.os.close"), patch(
+                "openjbl.hid_transport.os.write", side_effect=OSError(err_no, "resume write err")
+            ):
+                with self.assertRaises(HidNotFoundError):
+                    t_out.send_race(cmd, HidFraming.AIROHA_REMOTE_06)
+            self.assertIsNone(t_out._fd)
+
+    def test_is_fd_stale_detects_reenumerated_same_path(self) -> None:
+        transport = JblHidTransport(path="/dev/hidraw14")
+        transport._fd = 55
+        transport._fd_stat = (6, 1001, 240)
+
+        same_stat_with_rdev = MagicMock(st_dev=6, st_ino=1001, st_rdev=240)
+        new_stat_with_rdev = MagicMock(st_dev=6, st_ino=2002, st_rdev=240)
+
+        with patch("openjbl.hid_transport.os.stat", return_value=same_stat_with_rdev):
+            self.assertFalse(transport.is_fd_stale())
+
+        with patch("openjbl.hid_transport.os.stat", return_value=new_stat_with_rdev):
+            self.assertTrue(transport.is_fd_stale())
+
+        # open() must close stale fd and re-open the same path cleanly
+        with (
+            patch("openjbl.hid_transport.os.close") as m_close,
+            patch("openjbl.hid_transport.os.stat", return_value=new_stat_with_rdev),
+            patch("openjbl.hid_transport.os.open", return_value=66) as m_open,
+            patch("openjbl.hid_transport.os.fstat", return_value=new_stat_with_rdev),
+            patch("openjbl.hid_transport.os.path.exists", return_value=True),
+            patch("openjbl.hid_transport.discover_jbl_hid_devices", return_value=[]),
+        ):
+            opened_path = transport.open()
+        self.assertEqual(opened_path, "/dev/hidraw14")
+        m_close.assert_called_once_with(55)
+        m_open.assert_called_once_with("/dev/hidraw14", os.O_RDWR)
+        self.assertEqual(transport._fd, 66)
+
+    def test_refresh_closes_and_disconnects_when_both_remote_and_local_silent(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.state.connected = True
+        ctrl.state.earbuds_connected = True
+        ctrl.state.framing_mode = HidFraming.AIROHA_REMOTE_06.value
+        ctrl.transport.path = "/dev/hidraw14"
+        ctrl.transport._fd = 99
+        ctrl.transport.framing = HidFraming.AIROHA_REMOTE_06
+        ctrl.transport.drain = MagicMock(return_value=[])
+        ctrl.transport.exchange = MagicMock(return_value=[])
+        ctrl.transport.is_fd_stale = MagicMock(return_value=False)
+        ctrl.transport.close = MagicMock(wraps=ctrl.transport.close)
+
+        with (
+            patch("openjbl.hid_transport.os.close"),
+            patch("openjbl.hid_transport.os.path.exists", return_value=True),
+        ):
+            st = ctrl.refresh()
+
+        ctrl.transport.close.assert_called_once()
+        self.assertFalse(st.connected)
+        self.assertFalse(st.earbuds_connected)
+        self.assertIsNone(ctrl.transport.framing)
+
+    def test_connect_closes_fd_when_race_probe_gets_no_reply(self) -> None:
+        ctrl = JblDeviceController()
+        ctrl.transport.open = MagicMock(return_value="/dev/hidraw14")
+        ctrl.transport.drain = MagicMock(return_value=[])
+        ctrl.transport.detect_framing = MagicMock(return_value=None)
+        ctrl.transport.close = MagicMock()
+
+        st = ctrl.connect()
+
+        ctrl.transport.close.assert_called_once()
+        self.assertIsNone(st.framing_mode)
+        self.assertFalse(st.earbuds_connected)
+        self.assertIn("did not reply", st.raw_error or "")
+
+    def test_suspend_detector_triggers_on_boottime_jump(self) -> None:
+        mono_val = [100.0]
+        boot_val = [100.0]
+        det = SuspendDetector(
+            threshold_sec=2.0,
+            mono_fn=lambda: mono_val[0],
+            boot_fn=lambda: boot_val[0],
+        )
+
+        # Normal 1s tick
+        mono_val[0] += 1.0
+        boot_val[0] += 1.0
+        self.assertIsNone(det.check_resumed())
+
+        # System slept for 45s while monotonic clock advanced only 0.2s
+        mono_val[0] += 0.2
+        boot_val[0] += 45.2
+        gap = det.check_resumed()
+        self.assertIsNotNone(gap)
+        assert gap is not None
+        self.assertAlmostEqual(gap, 45.0, places=2)
+
+        # Subsequent normal tick does not re-trigger
+        mono_val[0] += 1.0
+        boot_val[0] += 1.0
+        self.assertIsNone(det.check_resumed())
 
 
 if __name__ == "__main__":

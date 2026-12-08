@@ -50,6 +50,53 @@ _VENDOR_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
+_DISCONNECT_ERRNOS = frozenset({
+    errno.ENODEV,
+    errno.EIO,
+    errno.ENXIO,
+    errno.EBADF,
+    errno.EPIPE,
+    errno.ESHUTDOWN,
+    errno.ETIMEDOUT,
+    errno.EPROTO,
+    errno.ECONNRESET,
+    errno.ENOENT,
+})
+
+
+def _read_boottime() -> float:
+    clock_id = getattr(time, "CLOCK_BOOTTIME", None)
+    if clock_id is not None:
+        return time.clock_gettime(clock_id)
+    return time.time()
+
+
+class SuspendDetector:
+    """Detects host suspend/resume cycles by comparing CLOCK_BOOTTIME against monotonic time."""
+
+    def __init__(
+        self,
+        threshold_sec: float = 2.0,
+        mono_fn: Callable[[], float] | None = None,
+        boot_fn: Callable[[], float] | None = None,
+    ) -> None:
+        self._threshold_sec = float(threshold_sec)
+        self._mono_fn = mono_fn or time.monotonic
+        self._boot_fn = boot_fn or _read_boottime
+        self._last_mono = self._mono_fn()
+        self._last_boot = self._boot_fn()
+
+    def check_resumed(self) -> float | None:
+        """Return estimated sleep duration in seconds when a suspend/resume jump occurred."""
+        mono = self._mono_fn()
+        boot = self._boot_fn()
+        gap = (boot - self._last_boot) - (mono - self._last_mono)
+        self._last_mono = mono
+        self._last_boot = boot
+        if gap >= self._threshold_sec:
+            return gap
+        return None
+
 
 @dataclass(frozen=True)
 class UsbHidDevice:
@@ -266,6 +313,7 @@ class JblHidTransport:
         self.path: str | None = path
         self.device: UsbHidDevice | None = None
         self._fd: int | None = None
+        self._fd_stat: tuple[int, int, int] | None = None
         self._log_cb = log_cb
         self.framing: HidFraming | None = None
         self._parsers: dict[int, RaceStreamParser] = {
@@ -288,8 +336,20 @@ class JblHidTransport:
             self._parsers[target] = parser
         return parser
 
+    def is_fd_stale(self) -> bool:
+        """Return True if the open fd no longer matches the current /dev/hidrawN inode/rdev."""
+        if self._fd is None or not self.path:
+            return False
+        if self._fd_stat is None:
+            return not os.path.exists(self.path)
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            return True
+        return (st.st_dev, st.st_ino, st.st_rdev) != self._fd_stat
+
     def open(self) -> str:
-        if self._fd is not None and self.path and os.path.exists(self.path):
+        if self._fd is not None and self.path and not self.is_fd_stale():
             return self.path
 
         if self._fd is not None:
@@ -320,6 +380,12 @@ class JblHidTransport:
                 raise HidNotFoundError(f"Device {path} was disconnected") from exc
             raise HidError(f"Failed to open {path}: {exc}") from exc
 
+        try:
+            st = os.fstat(self._fd)
+            self._fd_stat = (st.st_dev, st.st_ino, st.st_rdev)
+        except OSError:
+            self._fd_stat = None
+
         for p in self._parsers.values():
             p.clear()
         label = dev.name if dev else path
@@ -333,6 +399,7 @@ class JblHidTransport:
             except OSError:
                 pass
             self._fd = None
+            self._fd_stat = None
             self._log("Closed HID connection")
 
     def get_input_chunk(
@@ -350,7 +417,7 @@ class JblHidTransport:
         try:
             fcntl.ioctl(self._fd, HIDIOCGINPUT_62 if size == REPORT_SIZE_SHORT else _iowr("H", 0x0A, size), buf)
         except OSError as exc:
-            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF, errno.EPIPE):
+            if exc.errno in _DISCONNECT_ERRNOS:
                 self.close()
                 raise HidNotFoundError(f"Lost USB connection to {self.path}") from exc
             raise HidError(f"HIDIOCGINPUT ioctl failed: {exc}") from exc
@@ -381,7 +448,7 @@ class JblHidTransport:
         try:
             os.write(self._fd, report)
         except OSError as exc:
-            if exc.errno in (errno.ENODEV, errno.EIO, errno.ENXIO, errno.EBADF, errno.EPIPE):
+            if exc.errno in _DISCONNECT_ERRNOS:
                 self.close()
                 raise HidNotFoundError(f"Lost USB connection to {self.path}") from exc
             raise HidError(f"HID write failed ({framing.value}): {exc}") from exc
@@ -510,6 +577,22 @@ class JblDeviceController:
         self.state.anc_mode = AncMode.UNKNOWN
         self.state.anc_gain = None
 
+    def _mark_disconnected(
+        self,
+        error: str | None = None,
+        *,
+        close_transport: bool = True,
+    ) -> None:
+        if close_transport:
+            self.transport.close()
+        self.state.connected = False
+        self.state.earbuds_connected = False
+        self.transport.framing = None
+        self.state.framing_mode = None
+        self._clear_earbud_metrics(clear_case=True)
+        if error is not None:
+            self.state.raw_error = error
+
     def connect(self) -> DeviceState:
         self.state.raw_error = None
         self.state.permission_denied = False
@@ -526,6 +609,7 @@ class JblDeviceController:
 
             framing = self.transport.detect_framing()
             if framing is None:
+                self.transport.close()
                 self.state.framing_mode = None
                 self.state.earbuds_connected = False
                 self._clear_earbud_metrics()
@@ -558,6 +642,9 @@ class JblDeviceController:
             self._clear_earbud_metrics(clear_case=True)
             self.state.raw_error = str(exc)
         except HidError as exc:
+            self.transport.close()
+            self.transport.framing = None
+            self.state.framing_mode = None
             self.state.raw_error = str(exc)
 
         return self.state
@@ -622,13 +709,25 @@ class JblDeviceController:
             or not self.state.earbuds_connected
         ):
             return self.connect()
+        if self.transport.is_fd_stale():
+            self.transport.close()
+            return self.connect()
         try:
             self._apply_drained(self.transport.drain())
             if self.transport.framing == HidFraming.AIROHA_LOCAL_06:
-                self._run_commands([
+                replies = self._run_commands([
                     cmd_get_battery(partner=False),
                     cmd_get_anc(),
                 ])
+                if replies == 0:
+                    local_replies = self.transport.exchange(
+                        cmd_get_chip_name(),
+                        HidFraming.AIROHA_LOCAL_06,
+                        timeout_ms=280,
+                    )
+                    if not local_replies:
+                        self._mark_disconnected("HID device did not respond — reconnecting...")
+                        return self.state
             else:
                 replies = self._run_commands([
                     cmd_get_agent_role(),
@@ -658,28 +757,21 @@ class JblDeviceController:
                         self.state.framing_mode = HidFraming.AIROHA_LOCAL_06.value
                         self.state.earbuds_connected = False
                         self._clear_earbud_metrics()
-                    elif self.transport.path and not os.path.exists(self.transport.path):
-                        self.transport.close()
-                        self.state.connected = False
-                        self.state.earbuds_connected = False
-                        self.transport.framing = None
-                        self.state.framing_mode = None
-                        self._clear_earbud_metrics(clear_case=True)
-                self.state.raw_error = None
+                    else:
+                        self._mark_disconnected("HID device did not respond — reconnecting...")
+                        return self.state
+            self.state.raw_error = None
         except HidError as exc:
-            self.state.raw_error = str(exc)
-            if isinstance(exc, HidNotFoundError):
-                self.state.connected = False
-                self.state.earbuds_connected = False
-                self.transport.framing = None
-                self.state.framing_mode = None
-                self._clear_earbud_metrics(clear_case=True)
+            self._mark_disconnected(str(exc))
         return self.state
 
     def poll_unsolicited(self, timeout_ms: int = 80) -> bool:
         """Read pending unsolicited push notifications without sending queries."""
         if not self.transport.is_open or not self.state.earbuds_connected:
             return False
+        if self.transport.is_fd_stale():
+            self._mark_disconnected("USB-HID device re-enumerated")
+            return True
         changed = False
         target_filter = (
             TARGET_LOCAL if self.transport.framing == HidFraming.AIROHA_LOCAL_06 else TARGET_REMOTE
@@ -689,12 +781,7 @@ class JblDeviceController:
             if frames and apply_frames(self.state, frames):
                 changed = True
         except HidNotFoundError as exc:
-            self.state.connected = False
-            self.state.earbuds_connected = False
-            self.state.raw_error = str(exc)
-            self.transport.framing = None
-            self.state.framing_mode = None
-            self._clear_earbud_metrics(clear_case=True)
+            self._mark_disconnected(str(exc))
             changed = True
         except HidError:
             pass
