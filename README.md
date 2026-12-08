@@ -23,6 +23,9 @@ Native Linux USB-HID desktop controller for **compatible JBL headphones and earb
   - **Close to tray** toggle (minimize to tray on window close or exit completely).
   - **Start on login** toggle (standard XDG `~/.config/autostart/openjbl.desktop` launching `openjbl --minimized`).
 - **Live Language Switcher**: Instant **EN / PL** switching without restarting the app.
+- **KDE Plasma 6 Widget (Plasmoid)**: Standalone `.plasmoid` panel/desktop widget (`OpenJBL-*-plasma6.plasmoid`) with customizable checkboxes for panel and popup display (L/R/Case battery, connection status, active ANC mode + interactive switcher, device name, USB audio levels, chip/firmware/HID path) and EN/PL support.
+- **Suspend / Resume Recovery**: Automatic host wake-from-sleep detection (`CLOCK_BOOTTIME`), stale `/dev/hidraw*` re-enumeration detection, and automatic USB-HID + ALSA reconnection after suspend without manual restart.
+- **Zero-Contention Telemetry & JSON CLI**: Live runtime status snapshot (`openjbl-status.json`), local Unix-socket IPC (`SHOW`, `REFRESH`, `SET_ANC`), and machine-readable `openjbl-probe --json` output for widgets and scripts.
 - **Single Instance & Connection Help**: Only one GUI window runs per session (re-launching raises the active window), with a built-in **Help** troubleshooting dialog and one-click `udev` setup.
 - **Diagnostics**: Built-in collapsible HID Console and standalone `openjbl-probe` CLI.
 
@@ -153,6 +156,7 @@ sed "s|Exec=openjbl|Exec=python3 \"$(pwd)/openjbl.py\"|; s|Icon=openjbl|Icon=$(p
   ```bash
   openjbl-probe --list
   openjbl-probe
+  openjbl-probe --json
   openjbl-probe --listen 15
   openjbl-probe --set-anc anc
   ```
@@ -176,6 +180,8 @@ kpackagetool6 -t Plasma/Applet -u OpenJBL-*-plasma6.plasmoid
 # Uninstall
 kpackagetool6 -t Plasma/Applet -r io.github.Arkanista.OpenJBL
 ```
+
+*(Note: After upgrading an already-placed widget with `-u`, re-add it to the panel or reload `plasmashell` so Plasma picks up the updated QML.)*
 
 Or build the `.plasmoid` package locally from source:
 

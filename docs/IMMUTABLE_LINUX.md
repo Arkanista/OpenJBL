@@ -9,6 +9,8 @@ Running **OpenJBL** on an immutable distro takes two simple steps:
 
 > **Note about ALSA volume sliders in Flatpak:** Because Flatpak sandboxes host ALSA card enumeration (`/proc/asound/cards`), battery monitoring, ANC switching, notifications, system tray, and autostart work inside Flatpak, while the optional USB ALSA mixer sliders require running natively (AppImage) or in a host-synced container (Distrobox).
 
+> **KDE Plasma 6 Widget (on Kinoite, Bazzite, SteamOS Desktop Mode, Kalpa, NixOS):** `kpackagetool6 -t Plasma/Applet -i OpenJBL-<version>-plasma6.plasmoid` installs into `~/.local/share/plasma/plasmoids/` (user-writable on immutable distros) and automatically reads live telemetry snapshots from Flatpak or AppImage OpenJBL.
+
 ---
 
 ## Step 1: Persistent `udev` Rule (One-Time Setup)
