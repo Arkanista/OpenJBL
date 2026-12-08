@@ -22,6 +22,35 @@ def default_runtime_dir() -> Path:
     return fallback
 
 
+def send_instance_command(
+    command: str,
+    *,
+    runtime_dir: Path | str | None = None,
+    app_id: str = "openjbl",
+    sock_path: Path | str | None = None,
+    timeout: float = 0.5,
+) -> bool:
+    """Send a single-line control command to a running OpenJBL Unix socket."""
+    target = (
+        Path(sock_path)
+        if sock_path is not None
+        else (Path(runtime_dir) if runtime_dir is not None else default_runtime_dir()) / f"{app_id}.sock"
+    )
+    if not target.exists():
+        return False
+    payload = (command.strip() + "\n").encode("utf-8")
+    cli = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        cli.settimeout(timeout)
+        cli.connect(str(target))
+        cli.sendall(payload)
+        return True
+    except OSError:
+        return False
+    finally:
+        cli.close()
+
+
 class SingleInstanceGuard:
     """Enforces one GUI instance per user via flock + Unix domain socket activation."""
 
@@ -104,7 +133,7 @@ class SingleInstanceGuard:
                 break
             try:
                 conn.settimeout(0.1)
-                raw = conn.recv(64)
+                raw = conn.recv(256)
                 text = raw.decode("utf-8", errors="ignore").strip()
                 if text:
                     cmds.extend(line.strip() for line in text.splitlines() if line.strip())

@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kcfg xmlns="http://www.kde.org/standards/kcfg/1.0"
+      xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:schemaLocation="http://www.kde.org/standards/kcfg/1.0
+      http://www.kde.org/standards/kcfg/1.0/kcfg.xsd">
+  <kcfgfile name=""/>
+
+  <group name="General">
+    <!-- Panel (compact representation) options -->
+    <entry name="panelShowIcon" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="panelShowLeftBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="panelShowRightBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="panelShowCaseBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="panelShowStatus" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="panelShowAncMode" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="panelShowDeviceName" type="Bool">
+      <default>false</default>
+    </entry>
+    <entry name="panelShowVolume" type="Bool">
+      <default>false</default>
+    </entry>
+
+    <!-- Popup (full representation) options -->
+    <entry name="popupShowStatus" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowLeftBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowRightBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowCaseBattery" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowAncControls" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowAudio" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowDeviceInfo" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="popupShowLastUpdated" type="Bool">
+      <default>true</default>
+    </entry>
+
+    <!-- General options -->
+    <entry name="pollIntervalSec" type="Int">
+      <default>5</default>
+      <min>2</min>
+      <max>60</max>
+    </entry>
+    <entry name="allowStandaloneProbe" type="Bool">
+      <default>true</default>
+    </entry>
+    <entry name="language" type="String">
+      <default>auto</default>
+    </entry>
+  </group>
+</kcfg>

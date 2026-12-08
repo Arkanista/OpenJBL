@@ -43,6 +43,7 @@ Prebuilt packages for every tagged release are built automatically via GitHub Ac
   flatpak install --user OpenJBL-*-x86_64.flatpak
   ```
 - **AppImage (x86_64)**: `OpenJBL-*-x86_64.AppImage` (`chmod +x OpenJBL-*.AppImage && ./OpenJBL-*.AppImage`)
+- **KDE Plasma 6 Widget (Plasmoid)**: `OpenJBL-*-plasma6.plasmoid` (`kpackagetool6 -t Plasma/Applet -i OpenJBL-*-plasma6.plasmoid`)
 
 > **USB-HID Permissions (`udev` rule):**
 > - **Arch (`.pkg.tar.zst`), Fedora (`.rpm`) & `.deb` packages**: install and reload `99-openjbl.rules` **automatically** during package installation — no manual `udev` step required.
@@ -156,12 +157,40 @@ sed "s|Exec=openjbl|Exec=python3 \"$(pwd)/openjbl.py\"|; s|Icon=openjbl|Icon=$(p
   openjbl-probe --set-anc anc
   ```
 
+## KDE Plasma 6 Widget (Plasmoid)
+
+OpenJBL provides a standalone KDE Plasma 6 widget (`OpenJBL-*-plasma6.plasmoid`) that can be installed separately on your panel or desktop:
+
+- **Customizable Display**: Right-click the widget → **Configure OpenJBL…** to toggle individual items via checkboxes for both the **panel** (JBL icon, Left/Right/Case battery, connection status badge, active ANC mode, device name, USB audio volume) and the **popup** (battery cards, interactive ANC switcher, ALSA audio levels, chip/firmware/HID path info, last updated time), plus polling interval and widget language (`Auto / EN / PL`).
+- **Zero HID Contention**: When the OpenJBL desktop app (native or Flatpak) is running, the widget reads its live telemetry snapshot and sends ANC/refresh commands over OpenJBL's local Unix socket. When the desktop window is closed and standalone probing is enabled in settings, it falls back cleanly to `openjbl-probe --json`.
+
+Install or update from a downloaded release:
+
+```bash
+# Install
+kpackagetool6 -t Plasma/Applet -i OpenJBL-*-plasma6.plasmoid
+
+# Upgrade an existing installation
+kpackagetool6 -t Plasma/Applet -u OpenJBL-*-plasma6.plasmoid
+
+# Uninstall
+kpackagetool6 -t Plasma/Applet -r io.github.Arkanista.OpenJBL
+```
+
+Or build the `.plasmoid` package locally from source:
+
+```bash
+bash packaging/plasmoid/build-plasmoid.sh
+```
+
+---
+
 ## Versioning
 
 OpenJBL uses [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH`), with `openjbl/version.py` (`VERSION_INFO`) as the single source of truth:
 
 - The GUI footer, system tray menu, HID startup log, and CLI (`openjbl --version`, `openjbl-probe --version`) display `vX.Y.Z` on exact tagged releases and `vX.Y.Z+g<sha>` when running from an untagged or modified git checkout.
-- To bump the version across `openjbl/version.py`, `PKGBUILD`, and `packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml` (and optionally commit + create an annotated `vX.Y.Z` tag):
+- To bump the version across `openjbl/version.py`, `PKGBUILD`, `packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml`, and `packaging/plasmoid/io.github.Arkanista.OpenJBL/metadata.json` (and optionally commit + create an annotated `vX.Y.Z` tag):
   ```bash
   python3 scripts/bump_version.py patch --dry-run
   python3 scripts/bump_version.py minor --commit-tag

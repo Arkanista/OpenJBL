@@ -217,9 +217,50 @@ jobs:
           name: openjbl-flatpak-x86_64
           path: OpenJBL-*.flatpak
 
+  kde-plasmoid:
+    name: KDE Plasma 6 Plasmoid
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build .plasmoid package
+        run: bash packaging/plasmoid/build-plasmoid.sh dist/plasmoid
+
+      - name: Smoke-test plasmoid archive & helper script
+        run: |
+          python3 - <<'PY'
+          import json, subprocess, tempfile, zipfile, glob, sys
+          pkgs = glob.glob("dist/plasmoid/OpenJBL-*-plasma6.plasmoid")
+          assert len(pkgs) == 1, f"Expected 1 plasmoid, got {pkgs}"
+          with tempfile.TemporaryDirectory() as tmp:
+              with zipfile.ZipFile(pkgs[0]) as zf:
+                  zf.extractall(tmp)
+              out = subprocess.check_output(
+                  [sys.executable, f"{tmp}/contents/code/openjbl_plasmoid_helper.py", "--status"],
+                  text=True,
+              )
+              data = json.loads(out)
+              assert data["schema"] == 1
+              assert "battery" in data and "audio" in data
+              print("Helper smoke test OK:", data["status_code"])
+          PY
+
+      - name: Upload KDE Plasma 6 Plasmoid artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openjbl-kde-plasmoid
+          path: dist/plasmoid/*.plasmoid
+
   release:
     name: Publish GitHub Release
-    needs: [arch-pacman, fedora-rpm, deb, appimage, flatpak]
+    needs: [arch-pacman, fedora-rpm, deb, appimage, flatpak, kde-plasmoid]
     if: >-
       startsWith(github.ref, 'refs/tags/v') ||
       github.event_name == 'workflow_dispatch' ||

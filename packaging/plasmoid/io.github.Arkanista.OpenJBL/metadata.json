@@ -1,0 +1,27 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "arkanista@users.noreply.github.com",
+                "Name": "Arkanista"
+            }
+        ],
+        "Category": "Hardware",
+        "Description": "Battery status, ANC control, and telemetry for compatible JBL USB devices",
+        "Description[pl]": "Stan baterii, sterowanie ANC i telemetria dla kompatybilnych urządzeń JBL USB",
+        "EnabledByDefault": true,
+        "Icon": "openjbl",
+        "Id": "io.github.Arkanista.OpenJBL",
+        "License": "MIT",
+        "Name": "OpenJBL",
+        "Name[pl]": "OpenJBL",
+        "Version": "0.7.1",
+        "Website": "https://github.com/Arkanista/OpenJBL"
+    },
+    "X-Plasma-API": "declarativeappletscript",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-MainScript": "ui/main.qml",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}

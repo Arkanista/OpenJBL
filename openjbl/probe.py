@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import time
 
 from . import APP_NAME, VID, get_display_version
+from .audio_mixer import get_audio_state
+from .status_bridge import build_status_payload
 from .hid_transport import (
     HidError,
     HidFraming,
@@ -146,6 +149,125 @@ def run_probe(transport: JblHidTransport) -> int:
     return 0
 
 
+def run_probe_json(
+    pid_filter: int | None = None,
+    device_path: str | None = None,
+    log_cb=None,
+) -> tuple[int, dict[str, object]]:
+    """Probe HID and ALSA state and return (exit_code, status_payload) without writing files."""
+    dev = find_jbl_device(pid=pid_filter) if not device_path else None
+    hid_path = device_path or (dev.path if dev else None)
+    if not hid_path:
+        state = DeviceState(connected=False)
+        audio = get_audio_state()
+        return 0, build_status_payload(state, audio, source="probe", app_running=False)
+
+    transport = JblHidTransport(path=hid_path, pid=pid_filter, log_cb=log_cb)
+    try:
+        transport.open()
+        transport.drain()
+        active_dev = transport.device or dev
+        dev_name = active_dev.name if active_dev else None
+        usb_pid = active_dev.pid if active_dev else pid_filter
+
+        # 1) Local USB endpoint (0x00) — never send 0x0CD6 here.
+        local_state = DeviceState(
+            connected=True,
+            hidraw_path=transport.path,
+            device_name=dev_name,
+            usb_pid=usb_pid,
+        )
+        for cmd in (cmd_get_chip_name(48), cmd_get_firmware()):
+            frames = transport.exchange(cmd, HidFraming.AIROHA_LOCAL_06, timeout_ms=350)
+            apply_frames(local_state, frames)
+
+        # 2) Relayed earbuds/headset endpoint (0x80).
+        remote_state = DeviceState(
+            connected=True,
+            hidraw_path=transport.path,
+            device_name=dev_name,
+            usb_pid=usb_pid,
+        )
+        transport.exchange(cmd_enable_push(), HidFraming.AIROHA_REMOTE_06, timeout_ms=250)
+        remote_cmds = (
+            cmd_get_chip_name(48),
+            cmd_get_firmware(),
+            cmd_get_agent_role(),
+            cmd_get_battery(partner=False),
+            cmd_get_battery(partner=True),
+            cmd_get_case_battery(),
+            cmd_get_anc(),
+        )
+        for cmd in remote_cmds:
+            frames = transport.exchange(cmd, HidFraming.AIROHA_REMOTE_06, timeout_ms=450)
+            apply_frames(remote_state, frames)
+
+        has_remote_earbuds = (
+            remote_state.battery.left is not None
+            or remote_state.battery.right is not None
+            or remote_state.anc_mode != AncMode.UNKNOWN
+            or (
+                bool(remote_state.chip_name)
+                and "DONGLE" not in remote_state.chip_name.upper()
+            )
+        )
+
+        if has_remote_earbuds:
+            state = remote_state
+            state.connected = True
+            state.earbuds_connected = True
+            state.framing_mode = HidFraming.AIROHA_REMOTE_06.value
+            if state.battery.updated_at <= 0 and (
+                state.battery.left is not None
+                or state.battery.right is not None
+                or state.battery.case is not None
+            ):
+                state.battery.updated_at = time.time()
+        elif local_state.chip_name or local_state.firmware:
+            state = local_state
+            state.connected = True
+            state.earbuds_connected = False
+            state.framing_mode = HidFraming.AIROHA_LOCAL_06.value
+            if remote_state.battery.case is not None:
+                state.battery.case = remote_state.battery.case
+                state.battery.updated_at = remote_state.battery.updated_at or time.time()
+        else:
+            state = DeviceState(
+                connected=True,
+                earbuds_connected=False,
+                hidraw_path=transport.path,
+                device_name=dev_name,
+                usb_pid=usb_pid,
+                framing_mode=None,
+            )
+
+        audio = get_audio_state(state.device_name)
+        return 0, build_status_payload(state, audio, source="probe", app_running=False)
+    except HidPermissionError as exc:
+        err_dev = exc.device or dev
+        state = DeviceState(
+            connected=False,
+            permission_denied=True,
+            hidraw_path=exc.path,
+            device_name=err_dev.name if err_dev else None,
+            usb_pid=err_dev.pid if err_dev else pid_filter,
+        )
+        audio = get_audio_state(state.device_name)
+        return 0, build_status_payload(state, audio, source="probe", app_running=False)
+    except (HidNotFoundError, HidError) as exc:
+        state = DeviceState(
+            connected=False,
+            hidraw_path=hid_path,
+            device_name=dev.name if dev else None,
+            usb_pid=dev.pid if dev else pid_filter,
+            raw_error=str(exc),
+        )
+        audio = get_audio_state(state.device_name)
+        return 0, build_status_payload(state, audio, source="probe", app_running=False)
+    finally:
+        transport.close()
+
+
 def run_set_anc(transport: JblHidTransport, mode: AncMode) -> int:
     framing = transport.detect_framing()
     if framing is None:
@@ -174,6 +296,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--list", action="store_true", help="List detected compatible JBL USB-HID devices")
     parser.add_argument("--probe", action="store_true", help="Run full read-only probe (default)")
+    parser.add_argument("--json", action="store_true", help="Output device and audio telemetry as JSON")
     parser.add_argument("--listen", type=float, metavar="SECONDS", help="Passively listen for HID reports")
     parser.add_argument("--set-anc", choices=list(ANC_ARG_MAP.keys()), help="Switch ANC mode")
     parser.add_argument("--pid", type=str, help="Filter by USB Product ID in hex (e.g. 20fd)")
@@ -189,8 +312,27 @@ def main(argv: list[str] | None = None) -> int:
         try:
             pid_filter = int(args.pid, 16)
         except ValueError:
-            print(f"[!] Invalid hex PID: {args.pid}")
+            if args.json:
+                print(
+                    json.dumps(
+                        build_status_payload(
+                            DeviceState(connected=False, raw_error=f"Invalid hex PID: {args.pid}"),
+                            get_audio_state(),
+                            source="probe",
+                            app_running=False,
+                        ),
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                print(f"[!] Invalid hex PID: {args.pid}")
             return 1
+
+    log_cb = (lambda m: print(f"  {m}", file=sys.stderr if args.json else sys.stdout)) if args.verbose else None
+    if args.json:
+        code, payload = run_probe_json(pid_filter=pid_filter, device_path=args.device, log_cb=log_cb)
+        print(json.dumps(payload, ensure_ascii=False))
+        return code
 
     dev = find_jbl_device(pid=pid_filter) if not args.device else None
     hid_path = args.device or (dev.path if dev else None)
@@ -198,7 +340,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[!] No compatible Harman/JBL USB device (VID {VID:04x}) found.")
         return 1
 
-    log_cb = (lambda m: print(f"  {m}")) if args.verbose else None
     transport = JblHidTransport(path=hid_path, pid=pid_filter, log_cb=log_cb)
     try:
         transport.open()

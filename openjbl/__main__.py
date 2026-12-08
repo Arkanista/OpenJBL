@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from PyQt6.QtCore import QSocketNotifier
         from PyQt6.QtWidgets import QApplication, QSystemTrayIcon
+        from . import race_protocol
         from .ui.main_window import MainWindow
 
         signal.signal(signal.SIGINT, signal.SIG_DFL)
@@ -77,10 +78,28 @@ def main(argv: list[str] | None = None) -> int:
 
         if guard is not None and guard.server_fileno is not None:
             notifier = QSocketNotifier(guard.server_fileno, QSocketNotifier.Type.Read, window)
+            anc_cmd_map = {
+                "off": race_protocol.AncMode.OFF,
+                "anc": race_protocol.AncMode.ANC,
+                "ambient": race_protocol.AncMode.AMBIENT_AWARE,
+                "ambient_aware": race_protocol.AncMode.AMBIENT_AWARE,
+                "talkthru": race_protocol.AncMode.TALK_THRU,
+                "talk_thru": race_protocol.AncMode.TALK_THRU,
+            }
 
             def _on_instance_msg(_fd: int) -> None:
-                if "SHOW" in guard.poll_commands():
-                    window._restore_from_tray()
+                for cmd in guard.poll_commands():
+                    token = cmd.strip()
+                    upper = token.upper()
+                    if upper == "SHOW":
+                        window._restore_from_tray()
+                    elif upper == "REFRESH":
+                        window._on_refresh_clicked()
+                    elif upper.startswith("SET_ANC:"):
+                        mode_key = token.split(":", 1)[1].strip().lower()
+                        anc_mode = anc_cmd_map.get(mode_key)
+                        if anc_mode is not None:
+                            window._on_anc_selected(anc_mode)
 
             notifier.activated.connect(_on_instance_msg)
             window._instance_notifier = notifier  # type: ignore[attr-defined]

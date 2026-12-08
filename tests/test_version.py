@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import sys
@@ -54,6 +55,12 @@ class VersionTests(unittest.TestCase):
         self.assertIsNotNone(rel, "<release> missing from Flatpak metainfo.xml")
         assert rel is not None
         self.assertEqual(rel.attrib.get("version"), openjbl.__version__)
+
+        plasmoid_meta_path = (
+            REPO_ROOT / "packaging" / "plasmoid" / "io.github.Arkanista.OpenJBL" / "metadata.json"
+        )
+        plasmoid_meta = json.loads(plasmoid_meta_path.read_text(encoding="utf-8"))
+        self.assertEqual(plasmoid_meta.get("KPlugin", {}).get("Version"), openjbl.__version__)
 
     def test_agents_md_documents_version_bump(self) -> None:
         agents_path = REPO_ROOT / "AGENTS.md"

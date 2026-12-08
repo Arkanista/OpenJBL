@@ -18,6 +18,9 @@ from openjbl.version import __version__, bump_semver, parse_version
 VERSION_FILE = REPO_ROOT / "openjbl" / "version.py"
 PKGBUILD_FILE = REPO_ROOT / "PKGBUILD"
 METAINFO_FILE = REPO_ROOT / "packaging" / "flatpak" / "io.github.Arkanista.OpenJBL.metainfo.xml"
+PLASMOID_META_FILE = (
+    REPO_ROOT / "packaging" / "plasmoid" / "io.github.Arkanista.OpenJBL" / "metadata.json"
+)
 
 _VERSION_INFO_RE = re.compile(
     r"^(VERSION_INFO:\s*tuple\[int,\s*int,\s*int\]\s*=\s*)\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)",
@@ -26,11 +29,12 @@ _VERSION_INFO_RE = re.compile(
 _PKGVER_RE = re.compile(r"^(pkgver=).*$", re.MULTILINE)
 _PKGREL_RE = re.compile(r"^(pkgrel=).*$", re.MULTILINE)
 _METAINFO_REL_RE = re.compile(r'(<release\s+version=")[^"]+("\s+date=")[^"]+(")')
+_PLASMOID_VER_RE = re.compile(r'("Version"\s*:\s*")[^"]+(")')
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Bump OpenJBL version in version.py, PKGBUILD, and Flatpak metainfo."
+        description="Bump OpenJBL version in version.py, PKGBUILD, Flatpak metainfo, and Plasmoid metadata."
     )
     parser.add_argument(
         "target",
@@ -71,6 +75,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}: VERSION_INFO = ({major}, {minor}, {patch})")
         print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}: pkgver={new_version}, pkgrel=1")
         print(f"  - {METAINFO_FILE.relative_to(REPO_ROOT)}: version={new_version}, date={today}")
+        print(f"  - {PLASMOID_META_FILE.relative_to(REPO_ROOT)}: Version={new_version}")
         return 0
 
     ver_text = VERSION_FILE.read_text(encoding="utf-8")
@@ -92,26 +97,45 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Failed to locate <release ...> in {METAINFO_FILE}", file=sys.stderr)
         return 1
 
+    plasmoid_text = PLASMOID_META_FILE.read_text(encoding="utf-8")
+    new_plasmoid_text, plasmoid_subs = _PLASMOID_VER_RE.subn(rf"\g<1>{new_version}\g<2>", plasmoid_text, count=1)
+    if plasmoid_subs != 1:
+        print(f"Error: Failed to locate \"Version\" in {PLASMOID_META_FILE}", file=sys.stderr)
+        return 1
+
     VERSION_FILE.write_text(new_ver_text, encoding="utf-8")
     PKGBUILD_FILE.write_text(new_pkg_text, encoding="utf-8")
     METAINFO_FILE.write_text(new_meta_text, encoding="utf-8")
+    PLASMOID_META_FILE.write_text(new_plasmoid_text, encoding="utf-8")
 
     print("Updated files:")
     print(f"  - {VERSION_FILE.relative_to(REPO_ROOT)}")
     print(f"  - {PKGBUILD_FILE.relative_to(REPO_ROOT)}")
     print(f"  - {METAINFO_FILE.relative_to(REPO_ROOT)}")
+    print(f"  - {PLASMOID_META_FILE.relative_to(REPO_ROOT)}")
 
     if args.commit_tag:
         ver_rel = str(VERSION_FILE.relative_to(REPO_ROOT))
         pkg_rel = str(PKGBUILD_FILE.relative_to(REPO_ROOT))
         meta_rel = str(METAINFO_FILE.relative_to(REPO_ROOT))
+        plasmoid_rel = str(PLASMOID_META_FILE.relative_to(REPO_ROOT))
         subprocess.run(
-            ["git", "add", ver_rel, pkg_rel, meta_rel],
+            ["git", "add", ver_rel, pkg_rel, meta_rel, plasmoid_rel],
             cwd=REPO_ROOT,
             check=True,
         )
         subprocess.run(
-            ["git", "commit", "-m", f"Bump version to {tag}", "--", ver_rel, pkg_rel, meta_rel],
+            [
+                "git",
+                "commit",
+                "-m",
+                f"Bump version to {tag}",
+                "--",
+                ver_rel,
+                pkg_rel,
+                meta_rel,
+                plasmoid_rel,
+            ],
             cwd=REPO_ROOT,
             check=True,
         )
@@ -123,7 +147,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Committed and tagged {tag}.")
     else:
         print("\nNext steps to commit and tag:")
-        print("  git add openjbl/version.py PKGBUILD packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml")
+        print(
+            "  git add openjbl/version.py PKGBUILD "
+            "packaging/flatpak/io.github.Arkanista.OpenJBL.metainfo.xml "
+            "packaging/plasmoid/io.github.Arkanista.OpenJBL/metadata.json"
+        )
         print(f'  git commit -m "Bump version to {tag}"')
         print(f'  git tag -a {tag} -m "OpenJBL {tag}"')
 

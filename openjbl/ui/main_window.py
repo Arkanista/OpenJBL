@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import platform
 import queue
 import re
@@ -42,6 +43,7 @@ from ..hid_transport import JblDeviceController, build_udev_command
 from ..i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES, normalize_language, tr
 from ..notifications import BatteryNotifier
 from ..race_protocol import AncMode, BatteryState, DeviceState, RaceChipFamily
+from ..status_bridge import clear_status_snapshot, write_status_snapshot
 from .help_dialog import ConnectionHelpDialog
 from .logo import JblLogoWidget, build_app_icon
 from .theme import APP_QSS, JBL_TEXT_DIM, JBL_TEXT_MUTED
@@ -670,6 +672,8 @@ class MainWindow(QMainWindow):
             self._worker.wait(1500)
         if self._tray is not None:
             self._tray.hide()
+        if os.environ.get("OPENJBL_SELF_TEST") != "1":
+            clear_status_snapshot()
         event.accept()
         app = QApplication.instance()
         if app is not None:
@@ -779,6 +783,20 @@ class MainWindow(QMainWindow):
 
         if self._tray is not None:
             self._tray.update_state(state, demo=self._demo_mode)
+
+        self._export_status_snapshot()
+
+    def _export_status_snapshot(self) -> None:
+        if os.environ.get("OPENJBL_SELF_TEST") == "1":
+            return
+        try:
+            write_status_snapshot(
+                self._active_state(),
+                self._audio_state,
+                demo=self._demo_mode,
+            )
+        except OSError:
+            pass
 
     def _on_anc_selected(self, mode: AncMode) -> None:
         if self._demo_mode:
@@ -896,6 +914,7 @@ class MainWindow(QMainWindow):
             self._render_audio_labels()
         finally:
             self._slider_guard = False
+            self._export_status_snapshot()
 
     def _on_out_slider_changed(self, value: int) -> None:
         self._out_pct.setText(f"{value}%")
