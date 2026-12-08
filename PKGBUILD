@@ -1,6 +1,6 @@
 # Maintainer: Arkanista <68946052+Arkanista@users.noreply.github.com>
 pkgname=openjbl
-pkgver=0.8.0
+pkgver=0.8.1
 pkgrel=1
 pkgdesc="Native Linux USB-HID battery monitor and ANC controller for compatible JBL headphones and earbuds"
 arch=('any')
