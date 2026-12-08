@@ -46,7 +46,7 @@ TARGET_REMOTE = 0x80  # Relayed earbuds over wireless link
 
 _HID_ID_RE = re.compile(r"^0003:([0-9A-Fa-f]{8}):([0-9A-Fa-f]{8})$")
 _VENDOR_PREFIX_RE = re.compile(
-    r"^(?:Harman\s+International(?:,?\s*Inc\.?)?|HARMAN)\s+",
+    r"^(?:Harman\s+International(?:\s+Industries)?(?:,?\s*Inc\.?)?|HARMAN)\s+",
     re.IGNORECASE,
 )
 

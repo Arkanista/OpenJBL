@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: packages-${{ github.sha }}
+  group: packages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,6 +35,7 @@ jobs:
   arch-pacman:
     name: Arch Linux (Pacman)
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       image: archlinux:base-devel
@@ -71,6 +72,7 @@ jobs:
   fedora-rpm:
     name: Fedora (latest RPM)
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       image: fedora:latest
@@ -99,6 +101,7 @@ jobs:
   deb:
     name: Deb (${{ matrix.target.name }})
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -154,6 +157,7 @@ jobs:
   appimage:
     name: AppImage (x86_64)
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       image: debian:12
@@ -186,6 +190,7 @@ jobs:
   flatpak:
     name: Flatpak (x86_64)
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
@@ -220,6 +225,7 @@ jobs:
   kde-plasmoid:
     name: KDE Plasma 6 Plasmoid
     needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -261,10 +267,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: [arch-pacman, fedora-rpm, deb, appimage, flatpak, kde-plasmoid]
-    if: >-
-      startsWith(github.ref, 'refs/tags/v') ||
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
       contents: write

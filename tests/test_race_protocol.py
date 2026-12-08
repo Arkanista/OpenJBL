@@ -197,6 +197,10 @@ class HidDiscoveryAndFramingTests(unittest.TestCase):
                 ("/dev/hidraw5", 0x20FD, "JBL Tour Pro 3"),
             ])
             self.assertEqual(clean_device_name("Harman International, Inc. JBL Test", 0x20AA), "JBL Test")
+            self.assertEqual(
+                clean_device_name("Harman International Industries, Inc. JBL Tour Pro 3", 0x20FD),
+                "JBL Tour Pro 3",
+            )
 
     def test_outbound_report_padding_and_1byte_race_length(self) -> None:
         cmd = cmd_get_anc()
